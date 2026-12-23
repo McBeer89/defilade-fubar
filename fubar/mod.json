@@ -4,6 +4,6 @@
 	"short_name": "FUBAR",
 	"version": "0.1.0",
 	"author": "McBeer89",
-	"description": "One more bot for your skirmishes. He began as a copy of DEM, but plays under fog of war, with many of DEM's weaknesses fixed and aims of his own. To play with him: SKIRMISH RTS > Seats, then click a seat's bot until it says FUBAR. He comes right after DEM. Offline only.",
+	"description": "One more bot for your skirmishes. It is based on DEM, but plays under fog of war, with many of DEM's weaknesses fixed and goals of its own. To use it: SKIRMISH RTS > Seats, then click a seat's bot until it says FUBAR. Offline only.",
 	"entry": "main.gd"
 }

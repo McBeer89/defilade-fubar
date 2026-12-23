@@ -1,86 +1,74 @@
 # FUBAR, a skirmish bot for Defilade
 
-FUBAR is a fan-made general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for people. You pick him in the skirmish menu, next to the game's own bots. Those stay as they are.
+FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-**Version 0.1.0**, made for Defilade v0.1.261 on Windows. He is early work and changes often. In bot matches he won his last two 1v1s against ECHELON. Against people he still loses, so [your matches](#help-make-him-better) are what he needs most.
+Version 0.1.0, for Defilade v0.1.261 on Windows. Offline skirmish only.
 
 ## Install
 
-1. Download [FUBAR.zip](https://github.com/McBeer89/defilade-fubar/releases/latest/download/FUBAR.zip) and unzip it.
-2. Close Defilade.
-3. Double-click `FUBAR.cmd`, type `1` and press Enter. It finds the game through Steam.
-4. In the game, go to **SKIRMISH RTS > Seats** and click a seat's bot until it says **FUBAR**. He comes right after DEM.
+Defilade needs to be closed for this.
 
-- **You have the Defilade Script Extender?** The steps are the same. `FUBAR.cmd` sees it and installs him as one of its mods, so your other mods keep working. If you add the extender after FUBAR, run `FUBAR.cmd` and type `1` once more. This is new, and so far only tested with a stand-in for the extender: if it doesn't work for you, please [open an issue](https://github.com/McBeer89/defilade-fubar/issues). By hand works too: copy the folder `fubar` inside the unzipped folder, the one next to `FUBAR.cmd`, into the folder `mods` beside the game.
-- **Windows may warn you**, because the download isn't signed. Choose **More info > Run anyway**. `FUBAR.cmd` is plain text, so you can open it in Notepad first and read what it does.
-- **In a 2v2 or 3v3, put a bot in every seat but your own.** With more seats open, he can't tell whether another person will join, so DEM plays in his place.
-- **To update him**, download the new version and do the same again.
+1. Download [FUBAR.zip](https://github.com/McBeer89/defilade-fubar/releases/latest/download/FUBAR.zip) and unzip it.
+2. Double-click `FUBAR.cmd`, type `1` and press Enter.
+3. In the game, go to **SKIRMISH RTS > Seats** and click a seat's bot until it says **FUBAR**.
+
+To update, download the new version and repeat the steps above.
+
+Windows may show a warning because the download isn't signed: choose **More info > Run anyway**. `FUBAR.cmd` is plain text, so you can open it in Notepad and see what it does.
+
+If you use the Defilade Script Extender, `FUBAR.cmd` installs FUBAR as one of its mods, next to the ones you already have. If you add the extender later, run `FUBAR.cmd` again and type `1`.
 
 ## Uninstall
 
-Close Defilade, double-click `FUBAR.cmd`, type `2` and press Enter. FUBAR's files are deleted. Without the script extender, the game also gets its own file back.
-
-If you saved a match with FUBAR in it, finish it first. Without him it may not go on properly.
+With the game closed, run `FUBAR.cmd`, type `2` and press Enter. Matches you saved with FUBAR in them may not continue properly after that.
 
 ## After a game update
 
-An update can put the game's own file back, and that switches FUBAR off. It does the same to the script extender.
+A game update can switch FUBAR off. To switch it back on, run `FUBAR.cmd` again and type `1`. If you use the script extender, reinstall that first.
 
-1. If you use the script extender, install that again first.
-2. Run `FUBAR.cmd` again. It tells you whether he is still installed. Type `1` to switch him back on.
-3. If he isn't in the menu, or a match goes wrong, the update changed something he relies on. Uninstall him and look here for a new version.
+If FUBAR is missing from the menu after an update, or a match goes wrong, uninstall it and check here for a new version.
 
-## How he differs from the game's bots
+## How it differs from the game's bots
 
 | Bot | Plays under fog of war | Style |
 |---|---|---|
-| **FUBAR** | **Yes** | Builds an army first, guards what he has, attacks in strength, and changes his plan with the match |
+| **FUBAR** | **Yes** | Builds an army first, guards what it holds, attacks in strength, and changes its plan with the match |
 | ECHELON | Yes | Constant small attacks from several directions |
 | DEM | No | Picks a plan and changes it, with sudden all-in pushes |
 | SPEARHEAD | No | A rocket barrage, then a wide flank |
 | EXPERIMENTAL | No | SPEARHEAD with less risk |
 | PLAYER 1 | No | EXPERIMENTAL with a quick forward base, like a person's opening |
 
-"No" means that the bot is told where all your units are (seen in v0.1.261). FUBAR only knows what his side has seen, and he pays for everything like you do.
+The bots marked "No" always know where your units are (as of v0.1.261). FUBAR only knows what its side has seen, and it pays for everything like you do.
 
-He starts from DEM's way of playing. This is what he does differently:
+FUBAR is based on DEM. This is what it does differently:
 
-- **Economy:** he builds up his men first and saves for vehicles after that. He refills worn squads and merges the leftovers.
-- **Air defence:** missile teams guard his headquarters, front base and helipad, so that a helicopter rush doesn't end the match.
-- **Helicopters:** he strikes bases with little or no anti-air, and flies around the anti-air he knows of.
-- **Attacks:** he gathers his men first, goes around the enemies he knows of, and calls an attack off when he is too weak.
-- **Defence:** he sends men to a flag or base that is under attack, and goes to take back what he lost.
-- **Supply:** when a road has just cost him two trucks, the others wait. After a quiet minute one of them tries it again.
+- **Economy:** builds up infantry first and saves for vehicles after that. Refills worn squads and merges the leftovers.
+- **Air defense:** guards its headquarters, front base and helipad with missile teams, to survive an early helicopter rush.
+- **Helicopters:** strikes bases with little or no anti-air, and flies around the anti-air it knows of.
+- **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak.
+- **Defense:** sends men to a flag or base under attack, and goes to take back what it lost.
+- **Supply:** holds its trucks back for a while when a road has just cost it two of them.
 
 ## Goals
 
-FUBAR should read the match, change his plan to fit it, and use everything the game offers. He should:
+FUBAR should read the match, change its plan to fit, and use everything the game offers:
 
-- **hold a lead** behind strong defences, with bunkers, machine guns and traps;
-- **press when he has the momentum**, instead of sitting on a lead he could finish;
-- **try something else when the front is stuck**, such as a raid behind your lines or a feint;
-- **survive the helicopter rush** on his headquarters, and answer raids on his rear quickly;
-- **learn from his losses** during the match.
+- hold a lead behind strong defenses, with bunkers, machine guns and traps
+- press when it has the momentum
+- try a raid or a feint when the front is stuck
+- answer raids on its rear quickly
+- learn from its losses during the match
 
-He does part of this today. Bunkers, big raids and quick answers at the rear need the most work.
+Some of this works today. Bunkers, big raids and quick answers at the rear need the most work.
 
 ## Good to know
 
-- **Offline skirmishes only.** He stays out of multiplayer matches. Uninstall him before you play one, or turn him off in the script extender's menu (F9). The extender remembers that, so installing him again doesn't turn him on: do that in the same menu.
-- **What changes on your PC:** his files go to `%APPDATA%\Godot\app_userdata\Defilade\mods\fubar`. He also remembers there which seats you picked for him. Without the script extender, one file in the game's folder is renamed too (`libsentry.windows.release.x86_64.dll`, the crash reporter), and a small loader takes its place. The mod sends nothing anywhere.
-- **Crash reports are off with that loader**, so that the developer doesn't get reports about problems this mod caused. If something goes wrong, uninstall FUBAR and try again before you report it to the developer.
-- **An antivirus may not like the loader**, because it is unsigned and takes the place of another file. Its source is [on GitHub](https://github.com/McBeer89/defilade-fubar/tree/main/loader).
+- **Multiplayer:** uninstall FUBAR before you play online, or turn it off in the script extender's menu (F9).
+- **Changes on your PC:** FUBAR's files go to `%APPDATA%\Godot\app_userdata\Defilade\mods\fubar`. Without the script extender, the game's crash reporter (`libsentry.windows.release.x86_64.dll`) is also renamed, and a small loader takes its place. Uninstalling undoes both. Nothing is sent anywhere.
+- **Crash reports are off while that loader is installed**, so the developer doesn't get reports about problems a mod caused. Before you report a bug to them, check that it also happens without FUBAR.
+- **Antivirus:** some programs may flag the loader, because it is unsigned and replaces a file. Its source code is [on GitHub](https://github.com/McBeer89/defilade-fubar/tree/main/loader).
 
-## Help make him better
+## License
 
-After a match, [open an issue](https://github.com/McBeer89/defilade-fubar/issues): who won, what he did well, and what looked stupid.
-
-If you can, add the recording. In `%APPDATA%\Godot\app_userdata\Defilade\play_logs`, zip the newest `rec_….jsonl` and attach it. The newest `play_….log` files help too, but they contain your Windows user name.
-
-## Build the loader yourself
-
-It is written in Rust and has no dependencies. The source isn't in the zip, only [on GitHub](https://github.com/McBeer89/defilade-fubar/tree/main/loader). Clone the repo from there, run `cargo build --release` in its folder `loader/`, then use the `FUBAR.cmd` next to that folder.
-
-## Licence
-
-The code here is under the [MIT licence](LICENSE). This is a fan project, not made or endorsed by RBGames. Defilade belongs to them, and none of the game's files are in here.
+[MIT](LICENSE). This is a fan project, not made or endorsed by RBGames, and it contains none of the game's files.

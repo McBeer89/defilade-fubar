@@ -19,7 +19,7 @@ exit /b %FUBAR_RESULT%
 #   deletes them.
 # - In the game's folder, it renames the game's crash reporter (libsentry...dll) to ...orig.dll and
 #   puts the loader in its place, which starts the bot. Uninstalling puts the game's own file back.
-#   With the Defilade Script Extender it leaves that folder alone: the extender starts him. Only if
+#   With the Defilade Script Extender it leaves that folder alone: the extender starts the bot. Only if
 #   the extender was put over the loader and still runs it, as libsentry_orig.dll, the loader goes
 #   and the game's own file gets that name.
 # It checks everything it needs before it changes anything, and it never deletes the only copy of
@@ -36,7 +36,7 @@ $SlotName = 'libsentry.windows.release.x86_64.dll'
 $OrigName = 'libsentry.windows.release.x86_64.orig.dll'
 # The script extender also runs the file whose place it took, if that one got this name first.
 $ExtenderOrigName = 'libsentry_orig.dll'
-# The bot remembers in this file which seats you picked for him.
+# The bot remembers in this file which seats you picked for it.
 $SeatsName = 'fubarfor_seats.json'
 $VerifyHint = 'In Steam, right-click Defilade > Properties > Installed Files > Verify integrity of game files. Then run this again.'
 
@@ -69,7 +69,7 @@ function Get-BotFile([string]$Folder) {
 }
 
 function Get-BotVersion([string]$Folder) {
-    # The version written in the bot's main script in Folder, or nothing if he isn't there.
+    # The version written in the bot's main script in Folder, or nothing if it isn't there.
     $main = [IO.Path]::Combine($Folder, 'fubarfor.gd')
     if (-not [IO.File]::Exists($main)) { return $null }
     $found = [regex]::Match([IO.File]::ReadAllText($main), 'const VERSION := "([^"]+)"')
@@ -78,7 +78,7 @@ function Get-BotVersion([string]$Folder) {
 }
 
 function Find-SecondCopy {
-    # Another folder from which the extender could start him, beside the game or in the user folder, or nothing.
+    # Another folder from which the extender could start the bot, beside the game or in the user folder, or nothing.
     foreach ($mods in [IO.Path]::Combine($game, 'mods'), [IO.Path]::Combine($userFolder, 'mods')) {
         foreach ($name in (Get-ChildItem -LiteralPath $mods -Directory -ErrorAction SilentlyContinue).Name) {
             $folder = [IO.Path]::Combine($mods, $name)
@@ -139,19 +139,19 @@ function Get-State {
     $slotKind = Get-SlotKind
     if ($slotKind -eq 'extender') {
         if ($version) { return "installed, version $version, as a mod of the Defilade Script Extender" }
-        return 'not installed. He will run as a mod of your Defilade Script Extender'
+        return 'not installed. It will run as a mod of your Defilade Script Extender'
     }
     switch ("$slotKind $(Get-Kind $orig)") {
         'loader game' {
             if ($version) { return "installed, version $version" }
-            return 'only half installed: his scripts are missing'
+            return 'only half installed: its scripts are missing'
         }
         'game none' {
-            if ($version) { return 'switched off: nothing starts him. Install him again to switch him back on' }
+            if ($version) { return 'switched off: nothing starts it. Install it again to switch it back on' }
             return 'not installed'
         }
         'game game' {
-            if ($version) { return 'switched off by a game update. Install him again to switch him back on' }
+            if ($version) { return 'switched off by a game update. Install it again to switch it back on' }
             return 'not installed. Type 2 to delete a leftover file from the game''s folder'
         }
         'none game' {
@@ -217,8 +217,8 @@ function Install-Fubar {
 }
 
 function Copy-Bot([string]$From) {
-    # Puts the bot's files from the download in his folder, in place of the old ones. If somebody unpacked
-    # the download right beside that folder, it is the download's own, and he is there already.
+    # Puts the bot's files from the download in its folder, in place of the old ones. If somebody unpacked
+    # the download right beside that folder, it is the download's own, and the bot is there already.
     if ($From -eq $scripts) { return }
     $null = [IO.Directory]::CreateDirectory($scripts)
     Get-BotFile $scripts | Where-Object { $_.Name -ne $SeatsName } | Remove-Item -Force
@@ -234,11 +234,11 @@ function Clear-OldLoader {
 }
 
 function Show-Hint {
-    # Where he is in the game, and whether he was tested with this version of it.
-    Write-Host 'In the game: SKIRMISH RTS > Seats, then click a seat''s bot until it says FUBAR. He comes right after DEM.'
+    # Where to find the bot in the game, and whether it was tested with this version.
+    Write-Host 'In the game: SKIRMISH RTS > Seats, then click a seat''s bot until it says FUBAR.'
     $build = Get-GameBuild $game
     if ($build -and $build -ne $TestedBuild) {
-        Write-Host "He was tested with Defilade $TestedVersion, and your game has another version. He may still work. If he isn't in the menu or a match goes wrong, look for a new version: $Downloads" -ForegroundColor Yellow
+        Write-Host "FUBAR was tested with Defilade $TestedVersion, and your game has another version. It may still work. If it isn't in the menu or a match goes wrong, look for a new version: $Downloads" -ForegroundColor Yellow
     }
 }
 
@@ -253,8 +253,8 @@ function Uninstall-Fubar {
         throw "The game's own $SlotName is missing, so it can't be put back. $VerifyHint"
     }
 
-    # His files before the loader. If Windows protects the game's folder, this has to run again as
-    # administrator, and that may be another user, with another folder for his files.
+    # The bot's files before the loader. If Windows protects the game's folder, this has to run again as
+    # administrator, and that may be another user, with another folder for them.
     if ([IO.Directory]::Exists($scripts)) {
         Get-BotFile $scripts | Remove-Item -Force
         foreach ($folder in $scripts, [IO.Path]::GetDirectoryName($scripts)) {
@@ -318,7 +318,7 @@ try {
         throw 'Defilade is running. Close the game, then run this again.'
     }
     if ($secondCopy) {
-        throw "FUBAR is already in $secondCopy, put there by hand or by a mod manager. Remove him there first, then run this again."
+        throw "FUBAR is already in $secondCopy, put there by hand or by a mod manager. Remove it there first, then run this again."
     }
     if ($action -eq 'install') { Install-Fubar } else { Uninstall-Fubar }
 }

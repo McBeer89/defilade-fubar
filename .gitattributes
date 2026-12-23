@@ -1,2 +1,0 @@
-# Windows needs a .cmd file with Windows line endings, in a ZIP from GitHub too.
-*.cmd -text
