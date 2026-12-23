@@ -1,0 +1,4 @@
+# Link the C runtime statically, so the DLL needs no Visual C++ redistributable next to the game.
+[target.x86_64-pc-windows-msvc]
+# /Brepro leaves the build time out, so the same source always gives the same DLL.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro"]

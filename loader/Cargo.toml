@@ -1,0 +1,18 @@
+[package]
+name = "defilade_loader"
+version = "0.2.0"
+edition = "2024"
+description = "Defilade mod loader: stands in for the game's Sentry plugin DLL and loads our scripts from user://"
+publish = false
+
+# No dependencies: the engine's C interface and five kernel32 calls are declared by hand in src/lib.rs.
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# Panics must unwind so catch_unwind can stop them at the C boundary.
+panic = "unwind"
