@@ -2,7 +2,7 @@
 
 FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-Version 0.1.0, for Defilade v0.1.261 on Windows. Offline skirmish only.
+Version 0.1.2, for Defilade v0.1.261 on Windows. Offline skirmish only.
 
 ## Install
 
@@ -27,6 +27,15 @@ With the game closed, run `FUBAR.cmd`, type `2` and press Enter. Matches you sav
 A game update can switch FUBAR off. To switch it back on, run `FUBAR.cmd` again and type `1`. If you use the script extender, reinstall that first.
 
 If FUBAR is missing from the menu after an update, or a match goes wrong, uninstall it and check here for a new version.
+
+## Mod compatibility
+
+FUBAR works alongside **Foot Soldier**, the mod that lets you fight in first person as one of your own soldiers. Use its mod loader edition, which runs on the Defilade Script Extender. With both installed, there is nothing to set up.
+
+- **While you are a soldier** in a skirmish, FUBAR leads your side: it commands your squads, builds and buys, whichever bots you picked for the match.
+- **When you go back to commanding**, everything is yours again.
+
+Foot Soldier's own game modes stay as they are. If you would rather have your squads wait for your orders, turn off Foot Soldier's AI commander.
 
 ## How it differs from the game's bots
 

@@ -10,6 +10,7 @@ extends Node
 ##   an id of his own, so our changes reach only him. A seat that says DEM is the real DEM.
 ## - While he plays, it runs his army better than DEM does (see "His army"), with the help of
 ##   his other parts: a script each, beside this one (PARTS).
+## With the mod Foot Soldier he also leads your own seat while you fight as a soldier (DEPUTY).
 ##
 ## The game only accepts the bots on its own fixed list. So the game itself still has DEM
 ## down for his seats, and this file remembers which ones are his (PICKS). A match you play
@@ -26,7 +27,7 @@ extends Node
 ## It also prints one line a minute for every seat, tagged [fubarfor].
 
 ## The public installer shows this too. Raise it with every version that goes out.
-const VERSION := "0.1.0"
+const VERSION := "0.1.2"
 ## Saved matches have his id, so that keeps the name he had first, and so do the files.
 const ID := "experimental_fubarfor"
 const TITLE := "FUBAR"
@@ -66,6 +67,7 @@ const PARTS: Array[String] = ["fubarfor_strikes", "fubarfor_antiair", "fubarfor_
 	"fubarfor_mass", "fubarfor_ways",
 	"fubarfor_stuck", "fubarfor_guards", "fubarfor_rescue", "fubarfor_alarm", "fubarfor_guns", "fubarfor_works", "fubarfor_squads",
 	"fubarfor_diggers", "fubarfor_plan", "fubarfor_vehicles", "fubarfor_ambush", "fubarfor_hold"]
+const DEPUTY := PARTS_DIR + "fubarfor_deputy.gd"
 ## After so many ms his turn stops, and goes on in the next frame. In one piece it would hold the game up for 15 to
 ## 20 ms every second, and twice that with a second FUBAR in the match. No step is cut in two. Those up to TOGETHER stay
 ## in one frame, because two of them set the same dial, and the game could buy in between.
@@ -140,6 +142,8 @@ var _began := 0.0
 var _off := {}
 ## His other parts by name.
 var _parts := {}
+## Puts him in your seat while you fight as a soldier.
+var _deputy: Object = null
 
 
 func _ready() -> void:
@@ -166,15 +170,21 @@ func _ready() -> void:
 
 func _load_parts() -> void:
 	for part in PARTS:
-		var path := PARTS_DIR + part + ".gd"
-		# Also true for one that main.gd has loaded from another folder under this path.
-		if not ResourceLoader.exists(path):
-			continue
-		var script: Script = load(path)
-		if script == null or not script.can_instantiate():
-			push_error("[fubarfor] %s has errors, so he plays without it" % path)
-			continue
-		_parts[part] = script.new()
+		var made := _load_part(PARTS_DIR + part + ".gd")
+		if made != null:
+			_parts[part] = made
+	_deputy = _load_part(DEPUTY)
+
+
+func _load_part(path: String) -> Object:
+	# Also true for one that main.gd has loaded from another folder under this path.
+	if not ResourceLoader.exists(path):
+		return null
+	var script: Script = load(path)
+	if script == null or not script.can_instantiate():
+		push_error("[fubarfor] %s has errors, so he plays without it" % path)
+		return null
+	return script.new()
 
 
 ## The script extender turns him off, or is about to start him anew: his seats go to DEM.
@@ -196,9 +206,13 @@ func stop() -> void:
 
 
 func _on_pause(stopped: bool) -> void:
+	if _deputy != null and not stopped:
+		_deputy.paused(self, false)
 	for part: Object in _parts.values():
 		if part.has_method("paused"):
 			part.paused(stopped)
+	if _deputy != null and stopped:
+		_deputy.paused(self, true)
 
 
 func _on_node_added(n: Node) -> void:
@@ -212,8 +226,9 @@ func _on_node_added(n: Node) -> void:
 		_menu = n
 	elif s.resource_path == COMMANDER:
 		_commanders = _commanders.filter(_is_live)
-		_commanders.append(n)
-		if _commanders.size() == 1:
+		if not _commanders.has(n):
+			_commanders.append(n)
+		if _commanders.size() == 1 and not (_deputy != null and _deputy.cmd == n):
 			# A new match. Plan it now, before the game deals out the generals, and take his
 			# seats once they are in.
 			_looks_left = LOOKS
@@ -247,7 +262,11 @@ func _on_tick() -> void:
 	_go_on(_frame_ms)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _deputy != null and _deputy.look(self, delta) != true:
+		print("[fubarfor] he can't lead your seat while you fight as a soldier: the script error above says why")
+		_deputy.end(self)
+		_deputy = null
 	if _left.is_empty():
 		return
 	if _held_now().is_empty() or _rests():
@@ -467,7 +486,7 @@ func _plan_match() -> void:
 	var seats: Array = session.seat_bots.keys().filter(func(s: String) -> bool: return session.seat_place.has(s))
 	seats.sort_custom(func(a: String, b: String) -> bool:
 		return [places.seat_side(a), places.seat_place(a)] < [places.seat_side(b), places.seat_place(b)])
-	if game.cfg.spectator:
+	if not Array(session.human_sides).has(true):
 		# The menu's page leaves out the first seat: it's yours. When you only watch, a bot has it.
 		seats.pop_front()
 	var here := seats.map(func(s: String) -> String: return bots.word(session.seat_bots[s]))
@@ -575,12 +594,14 @@ func _allowed(game: Object) -> bool:
 		if not load(MATCH_SEATS)._stood_in:
 			_why = "it comes from a lobby"
 			return false
-		# Usually you only watch here. The script extender has the skirmishes you play here as well.
-		if people.count(true) != (0 if game.cfg.spectator else 1):
+		# Usually you only watch here. The script extender has the skirmishes you play here as well. In those the
+		# game can have you down as a spectator too: the mod Foot Soldier does that while you fight as a soldier.
+		var playing := people.count(true)
+		if playing > 1 or (playing == 0 and not game.cfg.spectator):
 			_why = "the game doesn't say who plays it"
 			return false
 		# Others that you play are always here, and nobody picked him for those.
-		if not game.cfg.spectator and (game.cfg.mode != load(CONFIG).Mode.RTS or game.cfg.infantry):
+		if playing == 1 and (game.cfg.mode != load(CONFIG).Mode.RTS or game.cfg.infantry):
 			_why = "it isn't an ordinary skirmish"
 			return false
 	_why = ""
@@ -681,6 +702,8 @@ func _held_now() -> Array[Dictionary]:
 
 
 func _give_back() -> void:
+	if _deputy != null:
+		_deputy.end(self)
 	for seat in _held:
 		load(BOTS).begin(seat.cmd)
 		for part: String in _parts:
