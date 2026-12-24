@@ -36,6 +36,8 @@ FUBAR works alongside **Foot Soldier**, the mod that lets you fight in first per
 - **While you are a soldier**, FUBAR leads your side: it commands your squads, builds and buys, whichever bots you picked for the match. It stays in charge while you use Foot Soldier's free camera.
 - **When you go back to commanding**, everything is yours again.
 
+If the markers over towns and bases get in your way in first person, the small mod [Marker Toggle](https://github.com/McBeer89/defilade-marker-toggle) hides them with one key.
+
 For more of a challenge, set **Supply** (next to **Seats**) to 150% or 200%, so the enemy gets more from each delivery than you do. For even more, generate maps until you get one that favors the enemy.
 
 Foot Soldier's own game modes stay as they are. If you would rather have your squads wait for your orders, turn off Foot Soldier's AI commander.
