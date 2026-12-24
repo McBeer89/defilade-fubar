@@ -14,6 +14,10 @@ extends RefCounted
 ## down. What he has stays. Each one stands at another base (see _place). In seven recordings, those there
 ## were would have had a helicopter near one of their bases in reach for 23% of the time then, not 8%.
 ##
+## Where it stands there it is in nobody's way (see _stand). Up to version 0.1.5 it stood 26 m behind the base,
+## whatever was there. In one match that was beside the barracks: of the 37 men who then came out, 34 took more than
+## 10 s to get past it, before that 1 to 4 s. On 37 of 62 bases in the recordings something is in that place.
+##
 ## What this can't do: his ally buys by the game's rule. And of single missile men the game wants two more
 ## than it knows helicopters. He has no number for that.
 
@@ -30,8 +34,17 @@ const HITS_FROM := 200.0
 const COVERS := 200.0
 ## It stands at no base with a tank he knows of this near.
 const TANK_R := 240.0
-## How far behind the middle of the base it stands, as seen from the enemy. There it still takes on missiles.
-const BEHIND := 26.0
+## How far behind the middle of the base it stands, as seen from the enemy: there, or a little further back. It takes on
+## missiles up to 34 m from it.
+const BEHIND: Array[float] = [26.0, 32.0]
+## When something is in the way there, it goes round the base in steps of this, as far as its flanks.
+const TURN := deg_to_rad(15.0)
+const TURNS := 6
+## From its middle to the walls, doors and roads of his side, in metres. The next one only when no place has the one
+## before. The vehicle itself is about 7 m long.
+const CLEAR: Array[float] = [8.0, 6.0, 5.0]
+## He looks this often whether something new is in the way there.
+const LOOK_S := 30.0
 ## It is sent again when it is further from its place than this, but not more often than every AGAIN_S.
 ## One that the game has dug in may be further off.
 const SLACK := 16.0
@@ -209,13 +222,57 @@ func _place(seat: Dictionary, mine: Array, all: Array, now: float) -> void:
 			his.places[v.get_instance_id()] = _choose(seat, v, mine, all, bases, allowed, now)
 		var place: Dictionary = his.places[v.get_instance_id()]
 		v.aad._station_t = STATION_S
-		var spot: Vector3 = v.aad._on_map(place.at + enemy.direction_to(place.at) * BEHIND)
 		# Out of missiles, it fetches new ones by itself.
-		if now < place.next or v.has_orders() or v.aad.rounds <= 0 \
-				or _off(v.global_position, spot) <= (SLACK if v.pit == null else PIT_SLACK):
+		if now < place.next or v.has_orders() or v.aad.rounds <= 0:
+			continue
+		if now >= place.look:
+			place.look = now + LOOK_S
+			if place.spot == Vector3.INF or not _is_clear(seat, place.spot, CLEAR[-1]):
+				var spot := _stand(seat, v, place.at, enemy)
+				if spot != place.spot:
+					place.spot = spot
+					place.sent = false
+			# One that is close enough goes there all the same, once, when it is in the way where it is.
+			place.in_way = not place.sent and v.pit == null and not _is_clear(seat, v.global_position, CLEAR[-1])
+		if not place.in_way and _off(v.global_position, place.spot) <= (SLACK if v.pit == null else PIT_SLACK):
 			continue
 		place.next = now + AGAIN_S
-		v.order_to(seat.cmd.game._free_vehicle_spot(spot, [] as Array[Vector3]))
+		place.sent = true
+		place.in_way = false
+		v.order_to(place.spot)
+
+
+## Behind the base, or as near to that as nothing is in the way. If something is everywhere, behind it all the same.
+func _stand(seat: Dictionary, v: Variant, base: Vector3, enemy: Vector3) -> Vector3:
+	var back := enemy.direction_to(base)
+	for clear: float in CLEAR:
+		for i: int in 2 * TURNS + 1:
+			# Straight back, then one step to the one side, one to the other, two to the one, and so on.
+			var turned := back.rotated(Vector3.UP, TURN * ceilf(i * 0.5) * (1.0 if i % 2 else -1.0))
+			for far: float in BEHIND:
+				var spot := _free(seat, v, base + turned * far)
+				if _is_clear(seat, spot, clear):
+					return spot
+	return _free(seat, v, base + back * BEHIND[0])
+
+
+func _free(seat: Dictionary, v: Variant, at: Vector3) -> Vector3:
+	return seat.cmd.game._free_vehicle_spot(v.aad._on_map(at), [] as Array[Vector3])
+
+
+## Whether men and trucks of his side get past a vehicle that stands here.
+func _is_clear(seat: Dictionary, at: Vector3, clear: float) -> bool:
+	var net: Variant = seat.cmd.net
+	var buildings: Script = load(FACILITY)
+	var around := Rect2(at.x - clear, at.z - clear, clear * 2.0, clear * 2.0)
+	for building: Variant in net.facilities:
+		if is_instance_valid(building) and building.team == seat.team and (building.footprint_rect().intersects(around) \
+				or _off(building.spawn_point(), at) < clear or buildings.on_lane(building, around)):
+			return false
+	for base: Variant in net.fobs:
+		if is_instance_valid(base) and base.team == seat.team and _off(base.delivery_point(), at) < clear:
+			return false
+	return net.off_supply_road(at, clear)
 
 
 ## The base from which it covers the most bases that no other one covers. Then the one furthest from the
@@ -244,7 +301,8 @@ func _choose(seat: Dictionary, v: Variant, mine: Array, all: Array, bases: Array
 			furthest = apart
 	print("[fubarfor] %s side %d: his anti-air vehicle goes to the base at (%.0f, %.0f), %d bases near it have no other" % [
 		_clock(now), seat.team, best.global_position.x, best.global_position.z, most])
-	return {"base": best.get_instance_id(), "at": best.global_position, "next": 0.0}
+	return {"base": best.get_instance_id(), "at": best.global_position, "next": 0.0, "look": 0.0, "spot": Vector3.INF,
+		"sent": false, "in_way": false}
 
 
 ## His side's, also the headquarters.

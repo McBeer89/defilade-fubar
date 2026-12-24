@@ -2,7 +2,7 @@
 
 FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-Version 0.1.5, for Defilade v0.1.261 on Windows. Offline skirmish only.
+Version 0.1.6, for Defilade v0.1.261 on Windows. Offline skirmish only.
 
 ## Install
 
