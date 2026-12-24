@@ -1,0 +1,93 @@
+# Puts each new release on FUBAR's page on Nexus Mods: https://www.nexusmods.com/defilade/mods/247
+# Started by hand, it only checks that everything is ready, and uploads nothing.
+name: Nexus Mods
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ZIP: FUBAR-DefiladeSE.zip
+  # The page's ID in the Nexus Mods API.
+  MOD_ID: "48743583842551"
+
+jobs:
+  upload:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Get the zip and the changes from the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # Started by hand, there is no tag: take the latest release.
+          tag=${TAG:-$(gh release view --json tagName --jq .tagName)}
+          gh release download "$tag" --pattern "$ZIP"
+          version=$(unzip -p "$ZIP" fubar/mod.json | jq -r .version)
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::$ZIP in the release $tag holds FUBAR $version."
+            exit 1
+          fi
+          # The changes are the lines that start with a dash, without their Markdown.
+          changes=$(gh release view "$tag" --json body --jq .body | tr -d '\r' |
+            sed -nE 's/\*\*//g; s/\[([^]]*)\]\([^)]*\)/\1/g; s/^- //p')
+          echo "FUBAR $version"
+          echo "$changes"
+          {
+            echo "version=$version"
+            echo "changes<<END_OF_CHANGES"
+            echo "$changes"
+            echo "END_OF_CHANGES"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Find the file on the page
+        id: page
+        env:
+          API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        run: |
+          if [ -z "$API_KEY" ]; then
+            echo "::error::The secret NEXUSMODS_API_KEY isn't set."
+            exit 1
+          fi
+          answer=$(curl -sS --fail-with-body -H "apikey: $API_KEY" \
+            "https://api.nexusmods.com/v3/mods/$MOD_ID/files") || {
+            echo "::error::Nexus Mods refused: $answer"
+            exit 1
+          }
+          files=$(jq -c '[.data.mod_files[] | select(.is_active)]' <<<"$answer")
+          jq -r '.[] | "On the page: \(.name), ID \(.id), versions: \(.versions_count)"' <<<"$files"
+          if [ "$(jq length <<<"$files")" != 1 ]; then
+            echo "::error::The page should have one file, so that it's clear which one to update."
+            exit 1
+          fi
+          jq -r '.[0] | "id=\(.id)", "name=\(.name)"' <<<"$files" >>"$GITHUB_OUTPUT"
+
+      - name: Upload the new version
+        if: github.event_name == 'release'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ steps.page.outputs.id }}
+          filename: ${{ env.ZIP }}
+          version: ${{ steps.release.outputs.version }}
+          display_name: ${{ steps.page.outputs.name }}
+          description: For the Defilade Script Extender. Unzip into the "mods" folder in the game's folder.
+          archive_existing_version: true
+          primary_mod_manager_download: true
+          allow_mod_manager_download: true
+          show_requirements_pop_up: true
+          update_mod_version: true
+          mod_id: ${{ env.MOD_ID }}
+          changelog: ${{ steps.release.outputs.changes }}

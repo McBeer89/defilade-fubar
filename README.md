@@ -18,6 +18,8 @@ Windows may show a warning because the download isn't signed: choose **More info
 
 If you use the Defilade Script Extender, `FUBAR.cmd` installs FUBAR as one of its mods, next to the ones you already have. If you add the extender later, run `FUBAR.cmd` again and type `1`.
 
+You can also add it to the script extender by hand, without `FUBAR.cmd`: unzip [FUBAR-DefiladeSE.zip](https://github.com/McBeer89/defilade-fubar/releases/latest/download/FUBAR-DefiladeSE.zip) into the `mods` folder in the game's folder. This is the version on [Nexus Mods](https://www.nexusmods.com/defilade/mods/247). To uninstall it, delete the `fubar` folder there.
+
 ## Uninstall
 
 With the game closed, run `FUBAR.cmd`, type `2` and press Enter. Matches you saved with FUBAR in them may not continue properly after that.
