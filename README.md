@@ -2,7 +2,7 @@
 
 FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-Version 0.1.2, for Defilade v0.1.261 on Windows. Offline skirmish only.
+Version 0.1.5, for Defilade v0.1.261 on Windows. Offline skirmish only.
 
 ## Install
 
@@ -32,8 +32,11 @@ If FUBAR is missing from the menu after an update, or a match goes wrong, uninst
 
 FUBAR works alongside **Foot Soldier**, the mod that lets you fight in first person as one of your own soldiers. Use its mod loader edition, which runs on the Defilade Script Extender. With both installed, there is nothing to set up.
 
-- **While you are a soldier** in a skirmish, FUBAR leads your side: it commands your squads, builds and buys, whichever bots you picked for the match.
+- **Start the match from the game's own menu**, under **SINGLE PLAYER > SKIRMISH RTS**. Skirmishes started from Foot Soldier's menu always use 100% **Supply**, whatever you set.
+- **While you are a soldier**, FUBAR leads your side: it commands your squads, builds and buys, whichever bots you picked for the match. It stays in charge while you use Foot Soldier's free camera.
 - **When you go back to commanding**, everything is yours again.
+
+For more of a challenge, set **Supply** (next to **Seats**) to 150% or 200%, so the enemy gets more from each delivery than you do. For even more, generate maps until you get one that favors the enemy.
 
 Foot Soldier's own game modes stay as they are. If you would rather have your squads wait for your orders, turn off Foot Soldier's AI commander.
 
@@ -53,10 +56,11 @@ The bots marked "No" always know where your units are (as of v0.1.261). FUBAR on
 FUBAR is based on DEM. This is what it does differently:
 
 - **Economy:** builds up infantry first and saves for vehicles after that. Refills worn squads and merges the leftovers.
-- **Air defense:** guards its headquarters, front base and helipad with missile teams, to survive an early helicopter rush.
+- **Air defense:** guards its headquarters, front base and helipad with missile teams, to survive an early helicopter rush. Buys anti-air vehicles only while it knows of an enemy helicopter, and spreads them over its bases.
 - **Helicopters:** strikes bases with little or no anti-air, and flies around the anti-air it knows of.
-- **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak.
-- **Defense:** sends men to a flag or base under attack, and goes to take back what it lost.
+- **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak. Sends its whole army when the odds are good.
+- **Defense:** puts machine gun posts at its bases and front flags, sends men to a flag or base under attack, and goes to take back what it lost.
+- **Tanks:** sends several rocket soldiers at once after an enemy tank, and repairs its own damaged vehicles.
 - **Supply:** holds its trucks back for a while when a road has just cost it two of them.
 
 ## Goals

@@ -27,7 +27,7 @@ extends Node
 ## It also prints one line a minute for every seat, tagged [fubarfor].
 
 ## The public installer shows this too. Raise it with every version that goes out.
-const VERSION := "0.1.2"
+const VERSION := "0.1.5"
 ## Saved matches have his id, so that keeps the name he had first, and so do the files.
 const ID := "experimental_fubarfor"
 const TITLE := "FUBAR"
@@ -549,7 +549,9 @@ func _seats() -> Array[Dictionary]:
 		if c.seat_force >= 0:
 			var key: int = load(BOTS).key(c.seat_team, c.seat_force)
 			if seated.has(key):
-				out.append({"cmd": c, "key": key, "team": c.seat_team, "force": c.seat_force, "entry": seated[key]})
+				# On a side with one seat, like yours in a 1v1, the game doesn't number the bases: all of them are his.
+				out.append({"cmd": c, "key": key, "team": c.seat_team,
+					"force": c.seat_force if c.net.split(c.seat_team) else -1, "entry": seated[key]})
 			continue
 		for key: int in seated:
 			if key < FIRST_SEAT_KEY:

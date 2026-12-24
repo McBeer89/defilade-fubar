@@ -1,5 +1,5 @@
 extends RefCounted
-## FUBAR leads your own seat while you fight as a soldier with the mod Foot Soldier.
+## FUBAR leads your own seat while you fight as a soldier with the mod Foot Soldier, or fly its free camera.
 ##
 ## That mod's "AI commander" makes you a spectator, so that the game's general takes your side. But in a skirmish
 ## the game goes by its list of who plays which side, and nobody leads your men: the mod itself only builds and
@@ -16,12 +16,15 @@ const ROSTER := "res://scripts/logistics/general_roster.gd"
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const NET := "res://scripts/core/net.gd"
 const VEHICLE := "res://scripts/vehicles/vehicle.gd"
+const SUPPLY := "res://scripts/logistics/ai_supply.gd"
 
 ## Set anew every frame, so that the mod doesn't build and buy as well: the two would spend your money on different
 ## plans. When he is gone the mod goes on after that long.
 const MOD_WAITS_S := 5.0
 ## Its own line about the keys stands for 6 s after you become a soldier.
 const SAY_AFTER_S := 6.5
+## And for 8 s in its free camera.
+const SAY_IN_FLIGHT_S := 8.5
 const SAY_S := 5.0
 
 ## The general in your seat, or null. In a pause he is there, but not in the match.
@@ -37,16 +40,21 @@ var _sits := false
 ## Whether the side has seats of its own without him, as beside a bot, and whether two bots share it.
 var _had_seats := false
 var _was_shared := false
+## The one side that the menu's setting "Supply" is for, or -1: every seat of a bot, as the game has it.
+var _supply_side := -1
 ## His entry and dials in the game's list of generals, kept through a pause.
 var _entry: Variant = null
 var _sheet: Variant = null
 var _say_in := 0.0
+## Whether you were in the mod's free camera a frame ago.
+var _flew := false
 
 
 ## Every frame: he comes when the mod hands your side over, and goes when you take it back. A script error in here (an
 ## update renamed something) ends the call early, so that it doesn't return true.
 func look(him: Node, delta: float) -> bool:
-	if cmd != null and (not is_instance_valid(_game) or not is_instance_valid(cmd) or cmd.is_queued_for_deletion()):
+	# A general that went with his match counts as null here, so _sits says that there was one.
+	if (_sits or cmd != null) and (not is_instance_valid(_game) or not is_instance_valid(cmd) or cmd.is_queued_for_deletion()):
 		# The match is gone. In a pause he wasn't part of it, so nobody has cleared him away.
 		if is_instance_valid(cmd) and not cmd.is_inside_tree():
 			cmd.queue_free()
@@ -54,6 +62,7 @@ func look(him: Node, delta: float) -> bool:
 	if him.get_tree().paused:
 		return true
 	var mod := him.get_tree().root.get_node_or_null(MOD)
+	_stay_in_flight(mod)
 	if not _hands_over(mod):
 		end(him)
 		return true
@@ -66,8 +75,22 @@ func look(him: Node, delta: float) -> bool:
 	if _say_in > 0.0:
 		_say_in -= delta
 		if _say_in <= 0.0 and mod.has_method(&"say"):
-			mod.say("FUBAR leads your side while you fight", SAY_S)
+			mod.say("FUBAR leads your side", SAY_S)
 	return true
+
+
+## When you go from a soldier to the mod's free camera, the mod switches its AI commander off and marks every unit as
+## yours. But you can't command from there, so he switches it on again and stays. Only when a flight begins: after
+## that the switch is yours.
+func _stay_in_flight(mod: Node) -> void:
+	var flies: bool = mod != null and mod.get("free_on") == true
+	if flies and not _flew and _sits and mod.get("ai_on") == false and mod.has_method(&"set_ai"):
+		mod.set_ai(true)
+		_mark()
+		if mod.ai_on:
+			_say_in = SAY_IN_FLIGHT_S
+			print("[fubarfor] side %d seat %d stays his while you use the free camera" % [_team, _force])
+	_flew = flies
 
 
 ## In its own online rooms the mod hands sides over in a way that works, and FUBAR isn't for those.
@@ -118,6 +141,7 @@ func _begin(him: Node, mod: Node) -> bool:
 ## You command again, or he may no longer play.
 func end(him: Node) -> void:
 	if cmd == null:
+		_forget()
 		return
 	if not _sits:
 		_sit()
@@ -156,6 +180,12 @@ func _sit() -> void:
 	var bots: Variant = load(BOTS)
 	_sits = true
 	load(NET).session.ai_forces[_team] |= 1 << _force
+	# That makes your seat a bot's for "Supply" as well, which is what the AI gets a delivery. You chose it for the enemy.
+	# The game can be told one side only. Against two enemies it stays with its own rule: both get it, and beside a bot
+	# your seat does too.
+	_supply_side = load(SUPPLY)._shell_team
+	if _game.cfg.teams == 2:
+		load(SUPPLY)._shell_team = 1 - _team
 	bots.bots.get_or_add(_team, {})[_force] = COPY_OF
 	bots.sides[_team] = true
 	if _entry != null:
@@ -177,6 +207,7 @@ func _get_up() -> void:
 	var bots: Variant = load(BOTS)
 	_sits = false
 	load(NET).session.ai_forces[_team] &= ~(1 << _force)
+	load(SUPPLY)._shell_team = _supply_side
 	bots.bots[_team].erase(_force)
 	if bots.bots[_team].is_empty():
 		bots.bots.erase(_team)
@@ -222,6 +253,9 @@ func _leave() -> void:
 
 
 func _forget() -> void:
+	if _sits:
+		# The match went with him in it. All the other lists go with a match, but this stays set for the next one.
+		load(SUPPLY)._shell_team = _supply_side
 	cmd = null
 	seat = {}
 	_game = null

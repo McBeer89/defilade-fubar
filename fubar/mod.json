@@ -2,7 +2,7 @@
 	"id": "fubar",
 	"name": "FUBAR, one more general",
 	"short_name": "FUBAR",
-	"version": "0.1.2",
+	"version": "0.1.5",
 	"author": "McBeer89",
 	"description": "One more bot for your skirmishes. It is based on DEM, but plays under fog of war, with many of DEM's weaknesses fixed and goals of its own. To use it: SKIRMISH RTS > Seats, then click a seat's bot until it says FUBAR. Offline only.",
 	"entry": "main.gd"
