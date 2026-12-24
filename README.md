@@ -10,7 +10,7 @@ Defilade needs to be closed for this.
 
 1. Download [FUBAR.zip](https://github.com/McBeer89/defilade-fubar/releases/latest/download/FUBAR.zip) and unzip it.
 2. Double-click `FUBAR.cmd`, type `1` and press Enter.
-3. In the game, go to **SKIRMISH RTS > Seats** and click a seat's bot until it says **FUBAR**.
+3. In the game, go to **SINGLE PLAYER > SKIRMISH RTS**, choose a map and open **Seats**. Click a seat's bot until it says **FUBAR**.
 
 To update, download the new version and repeat the steps above.
 
@@ -24,32 +24,29 @@ With the game closed, run `FUBAR.cmd`, type `2` and press Enter. Matches you sav
 
 ## After a game update
 
-A game update can switch FUBAR off. To switch it back on, run `FUBAR.cmd` again and type `1`. If you use the script extender, reinstall that first.
+A game update can switch FUBAR off. To switch it back on, run `FUBAR.cmd` again and type `1`. If you use the script extender, reinstall the extender first.
 
 If FUBAR is missing from the menu after an update, or a match goes wrong, uninstall it and check here for a new version.
 
 ## Mod compatibility
 
-FUBAR works alongside **Foot Soldier**, the mod that lets you fight in first person as one of your own soldiers. Use its mod loader edition, which runs on the Defilade Script Extender. With both installed, there is nothing to set up.
+FUBAR works alongside **Foot Soldier**, the mod that lets you fight in first person as one of your own soldiers. Use its mod loader edition, which runs on the Defilade Script Extender. There is nothing else to set up.
 
 - **Start the match from the game's own menu**, under **SINGLE PLAYER > SKIRMISH RTS**. Skirmishes started from Foot Soldier's menu always use 100% **Supply**, whatever you set.
-- **While you are a soldier**, FUBAR leads your side: it commands your squads, builds and buys, whichever bots you picked for the match. It stays in charge while you use Foot Soldier's free camera.
+- **While you are a soldier**, FUBAR leads your side: it commands your squads, builds and buys. It stays in charge while you use Foot Soldier's free camera.
 - **When you go back to commanding**, everything is yours again.
+- **To have your squads wait for your orders instead**, turn off Foot Soldier's AI commander.
+- **In Foot Soldier's own game modes**, FUBAR doesn't take part.
 
 If the markers over towns and bases get in your way in first person, the small mod [Marker Toggle](https://github.com/McBeer89/defilade-marker-toggle) hides them with one key.
 
-For more of a challenge, set **Supply** (next to **Seats**) to 150% or 200%, so the enemy gets more from each delivery than you do. For even more, generate maps until you get one that favors the enemy.
-
-Foot Soldier's own game modes stay as they are. If you would rather have your squads wait for your orders, turn off Foot Soldier's AI commander.
+For more of a challenge, set **Supply** to 150% or 200%, so the enemy gets more from each delivery than you do. For even more, generate a map that favors the enemy.
 
 > [!TIP]
-> **Low FPS in first person?** Foot Soldier can slow down a lot when you look across a map with many trees. These settings can help:
+> **Low FPS in first person?** Foot Soldier can slow down a lot when you look across a map with many trees. Before you start a match:
 >
-> - **Woods:** set it to **FEW** in the game's **MAP GENERATOR**. Smaller maps help too.
-> - **View distance:** lower it in Foot Soldier's settings. 1000 m is a good start.
-> - **Performance:** try **High FPS** or **Maximum** in Foot Soldier's settings.
->
-> Foot Soldier's settings are in the main menu, under **FOOT SOLDIER > SETTINGS**, so change them before you start a match.
+> - In the game's **MAP GENERATOR**, set **Woods** to **FEW**. Smaller maps help too.
+> - In the main menu, under **FOOT SOLDIER > SETTINGS**, lower **View distance** (1000 m is a good start) and try **High FPS** or **Maximum** under **Performance**.
 
 ## How it differs from the game's bots
 
@@ -72,7 +69,7 @@ FUBAR is based on DEM. This is what it does differently:
 - **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak. Sends its whole army when the odds are good.
 - **Defense:** puts machine gun posts at its bases and front flags, sends men to a flag or base under attack, and goes to take back what it lost.
 - **Tanks:** sends several rocket soldiers at once after an enemy tank, and repairs its own damaged vehicles.
-- **Supply:** holds its trucks back for a while when a road has just cost it two of them.
+- **Supply lines:** supply trucks drive on their own, even into an ambush. When FUBAR loses two in quick succession on the same road, it holds the others back, goes after the attacker, and sends one ahead to test the road.
 
 ## Goals
 
