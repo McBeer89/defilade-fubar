@@ -40,6 +40,15 @@ For more of a challenge, set **Supply** (next to **Seats**) to 150% or 200%, so 
 
 Foot Soldier's own game modes stay as they are. If you would rather have your squads wait for your orders, turn off Foot Soldier's AI commander.
 
+> [!TIP]
+> **Low FPS in first person?** Foot Soldier can slow down a lot when you look across a map with many trees. These settings can help:
+>
+> - **Woods:** set it to **FEW** in the game's **MAP GENERATOR**. Smaller maps help too.
+> - **View distance:** lower it in Foot Soldier's settings. 1000 m is a good start.
+> - **Performance:** try **High FPS** or **Maximum** in Foot Soldier's settings.
+>
+> Foot Soldier's settings are in the main menu, under **FOOT SOLDIER > SETTINGS**, so change them before you start a match.
+
 ## How it differs from the game's bots
 
 | Bot | Plays under fog of war | Style |
