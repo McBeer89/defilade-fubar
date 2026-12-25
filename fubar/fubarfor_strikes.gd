@@ -90,6 +90,10 @@ const HOME_S := 60.0
 const NO_TARGET_S := 2.0
 ## How much the game's generals, DEM among them, like to have a look at a base. At 0 nobody is sent.
 const LOOKS := 1.0
+## How much they like an air assault. From 1 on, the game gets a general with an attack helicopter a Black Hawk, too, for
+## a helipad that stands empty. He carries no men by air: the only one he ever had cost him 1,287 supply and never
+## flew. At 0 the game orders another attack helicopter there, when fubarfor_air.gd lets it.
+const LIFTS := 1.0
 
 ## His seats, for paused().
 var _seats := {}
@@ -106,7 +110,7 @@ func run(seat: Dictionary, now: float) -> bool:
 		_seats[seat.key] = seat
 	var his: Dictionary = seat.strikes
 	var alive := {}
-	_have_looks(seat, 0.0)
+	_have_likings(seat, 0.0, 0.0)
 	# One that the game had asked for before, say in a match saved with an older build.
 	air._look.erase(seat.team)
 	_tell_who_fired(seat)
@@ -161,15 +165,16 @@ func give_back(seat: Dictionary) -> void:
 	for id: int in flights:
 		seat.cmd.air._looking.erase(id)
 		_give_pad(seat, id, flights[id])
-	_have_looks(seat, LOOKS)
+	_have_likings(seat, LOOKS, LIFTS)
 	seat.erase("strikes")
 	_seats.erase(seat.key)
 
 
 ## In his own settings and in the copy that the game plays by.
-func _have_looks(seat: Dictionary, liking: float) -> void:
+func _have_likings(seat: Dictionary, looks: float, lifts: float) -> void:
 	for settings: Variant in [seat.cmd.generals[seat.team], seat.cmd.effective(seat.team)]:
-		settings.op_recon = liking
+		settings.op_recon = looks
+		settings.plan_air = lifts
 
 
 ## Whether he knows of a base with a way in from his first one. fubarfor_air.gd buys the first
@@ -252,7 +257,7 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 	if not is_loaded:
 		return "takes on rockets, %d of %d" % [v.heli.rockets, v.heli.rockets_max]
 	if not tasks.can_task(v):
-		return "busy or hurt"
+		return _busy(seat, v)
 	var flight := {"base": goal.get_instance_id(), "at": goal.global_position, "way": way, "since": now, "hp": goal.hp,
 		"low": seat.strikes.damaged.get(goal.get_instance_id(), goal.hp)}
 	if not _fly_on(seat, v, flight):
@@ -267,6 +272,30 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 	_say(seat, now, "his helicopter sets out against the enemy base at (%.0f, %.0f), %s" % [flight.at.x, flight.at.z,
 		"straight" if way.size() == 1 else "round by (%.0f, %.0f)" % [way[0].x, way[0].z]])
 	return "sets out"
+
+
+## What keeps a loaded one from a task, in the order in which the game asks. On 23 December one stood on its pad for
+## eight minutes, whole and loaded and with a base to go for, and nothing said why.
+func _busy(seat: Dictionary, v: Variant) -> String:
+	var heli: Variant = v.heli
+	var air: Variant = seat.cmd.air
+	var id: int = v.get_instance_id()
+	if heli.damaged() or v.hp < v.max_hp() * heli.HURT_HOME:
+		return "hurt"
+	if heli.held:
+		return "busy: the game keeps it on the ground"
+	if heli.evade != null and heli.evade.active():
+		return "busy: gets away from anti-air"
+	if air._lift.has(id):
+		return "busy: carries men"
+	if air._looking.has(id):
+		return "busy: goes to look at a place"
+	if v.bay != null and (v.bay.aboard() > 0 or v.bay.has_claims()):
+		return "busy: men in it or about to get in"
+	if heli.has_orders():
+		var to: Vector3 = heli.order_point()
+		return "busy: has a target" if to == Vector3.INF else "busy: on its way to (%.0f, %.0f)" % [to.x, to.z]
+	return "busy"
 
 
 ## Whether a new load is paid for, or its last rocket or its last strike wasn't long ago.
@@ -424,7 +453,8 @@ func _follow(seat: Dictionary, v: Variant, flight: Dictionary, now: float) -> vo
 	elif now - flight.since > LONGEST_S or _is_over(seat, v, flight):
 		_say(seat, now, "his helicopter breaks off, the enemy base at (%.0f, %.0f) lost %.0f of %.0f" % [
 			flight.at.x, flight.at.z, flight.hp - base.hp, flight.hp])
-		# The enemy has the base mended before it is back, and whoever hit it is still there.
+		# Whoever hit it is still there. Not because the base is mended by then: of 15 that were hit and stood,
+		# 11 were as damaged as before three minutes later, or worse.
 		if v.heli.damaged() or (v.heli._going_home and v.heli.rockets > 0):
 			seat.strikes.wary[flight.base] = now + HIT_S
 		seat.strikes.vain = 0 if base.hp < flight.low else seat.strikes.vain + 1

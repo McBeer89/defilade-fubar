@@ -24,6 +24,9 @@ extends RefCounted
 ## the others go round without them. In the recordings three men or more were that near in 5 of 31 attacks that
 ## hadn't gathered, and in 4 of these more than half of all the men were still farther off.
 ##
+## The way begins at the squad in the middle of them, not at the point between them. In one match two squads stood
+## 410 m apart with the enemy's army in between. From there the way round was too long, though each squad had a short one.
+##
 ## A squad that meets an enemy on its way fights him (see holds in fubarfor_army_goes.gd). When nobody
 ## fights any more and the target is still far, the attack goes on to its line, by a new way. After the
 ## time that the game gives an attack for its walk, all of this leaves it alone, and it goes in from
@@ -180,7 +183,9 @@ func _set_out(seat: Dictionary, g: Dictionary, his: Dictionary, now: float) -> v
 	places = places.filter(func(at: Vector3) -> bool: return _apart(at, his.to) >= NEAR)
 	if places.is_empty() or (_is_there(g, his.to) and not is_on_its_way):
 		return
-	var from: Vector3 = places.reduce(func(sum: Vector3, at: Vector3) -> Vector3: return sum + at) / places.size()
+	var middle: Vector3 = places.reduce(func(sum: Vector3, at: Vector3) -> Vector3: return sum + at) / places.size()
+	var from: Vector3 = places.reduce(func(best: Vector3, at: Vector3) -> Vector3:
+		return at if _apart(at, middle) < _apart(best, middle) else best)
 	his.way = _way_round(seat, from, g.ld, his.to, g.get("op", 0) != 0)
 	var walk: float = force._march_time(_measure([from] + his.way + [g.ld], {}).x)
 	if goes_on:

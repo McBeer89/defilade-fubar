@@ -206,7 +206,8 @@ func _follow_try(seat: Dictionary, road: Dictionary, jobs: Array, now: float) ->
 		pass
 	elif not _alive(truck) or truck.get_instance_id() != road.try.id:
 		# Not shot, or _count_losses would have ended this. So it is back at the gate, or its base is gone.
-		through = road.try.state == states.RETURNING and run.state == states.WAITING
+		# The next one is mostly on its way out by now: the game sends it in the frame after this one is in.
+		through = road.try.state == states.RETURNING and run.state in [states.WAITING, states.INBOUND]
 		over = true
 	elif run.state != road.try.state:
 		through = run.state == states.UNLOADING

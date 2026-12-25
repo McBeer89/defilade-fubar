@@ -11,7 +11,17 @@ extends RefCounted
 ## So he digs nothing at his bases in the rear, unless one is hit or it is his last, and a shorter trench at
 ## those in front. And he orders a bunker himself at each flag and each base in front, as soon as there is a trench
 ## it fits on. Every flag but the middle one has two or three from the start, 6 to 10 m from it, which belong to nobody.
-## At a flag the gun posts of fubarfor_guns.gd come first, and both are paid from what is spare.
+## At a flag the gun posts of fubarfor_guns.gd come first, and both are paid from what is spare. As for those, the
+## log says how much each one sees, and `least_view` there holds for bunkers too.
+##
+## The game also stays with the base it has begun until the trench, gun posts and wire there are done, even if nobody
+## comes to dig. Of 43 new bases of his, 28 had no trench after five minutes, and at 21 of those another base got some.
+## In one match a base with enemies within 100 m all the time kept all others waiting. So the turn goes to another one.
+##
+## And it draws a base's trench anew when the front there turns by 30 degrees, but forgets what is still marked from the
+## old drawing. Nobody takes that back, and it counts towards the eight spots that may be open on a side. That fits a match
+## of 25 December: eight spots at a base where nobody stood outlasted two call-offs, and two bases that had their turn
+## after it never got a section, though men stood at one of them. So he takes them back.
 ##
 ## The game puts up to three men from within 30 m into each bunker of his side. It takes them from any squad, and they
 ## stay when that one moves on. So they become a squad of their own, which his general leaves alone. It also hires them
@@ -39,6 +49,9 @@ const CREW := &"fubar_crew"
 const DIGS := {"belt_arc": 0.3, "bunkers": 0, "towers": 0}
 ## For so long the game leaves a base alone each time. That is renewed at every look.
 const REST_S := 60.0
+## When nobody digs at a base for two minutes, it is called off, the game rests there for 75 s and begins again. After that rest
+## all others that can have a turn go first for so long, which makes five minutes in all.
+const OTHERS_FIRST_S := 225.0
 
 ## At most so many bunkers at a time, his allies' at the same places included. Each keeps three men.
 const MOST := 5
@@ -62,6 +75,10 @@ const FACES := 0.5
 ## front, and that takes long: 2.4 ms in a trial run. Twice a second it was half of his whole turn.
 const PLACES := 8
 const LOOK_S := 3.0
+## All that the game digs round a base lies within this.
+const ROUND_BASE := 60.0
+## Further from the bunker than this it is another place.
+const OTHER_M := 2.0
 ## After a round without a place, or a bunker that came to nothing, he waits this long. So many of those, and he
 ## gives up there.
 const AGAIN_S := 120.0
@@ -78,7 +95,7 @@ func run(seat: Dictionary, now: float) -> bool:
 	var first := not seat.has("works")
 	if first:
 		seat.works = {"sites": {}, "front": false, "ordered": 0, "built": 0, "dropped": 0, "lost": 0, "next": 0.0, "why": "",
-			"no_fort": []}
+			"no_fort": [], "rested": {}, "turns": 0, "idle": {}, "others": {}, "forgotten": 0}
 	_dig_by(seat, DIGS)
 	var looks: bool = now >= seat.works.next
 	var dug: Array = seat.cmd.engineer.fortified(seat.team) if looks else []
@@ -86,9 +103,13 @@ func run(seat: Dictionary, now: float) -> bool:
 		seat.works.next = now + LOOK_S
 		_no_fort(seat, dug)
 		_spare_the_rear(seat, dug)
+		_take_back_forgotten(seat, now)
+		_call_off_idle(seat, now)
+		_pass_the_turn(seat, dug.filter(func(base: Variant) -> bool: return _owns(seat, base)), now)
 	for site: Dictionary in seat.works.sites.values():
 		_follow_up(seat, site, now)
 	if looks:
+		_rate_others(seat, now)
 		_next_bunker(seat, dug, now)
 	if first:
 		_find_crews(seat, now)
@@ -111,8 +132,30 @@ func line(seat: Dictionary) -> String:
 	for base: Variant in works.fortified(seat.team):
 		var plan: Dictionary = works._positions.get(seat.team, {}).get(base.get_instance_id(), {})
 		if not plan.is_empty() and not plan.has("spared"):
-			said.append("digging at %s: %s" % [_at(base.global_position), works.Part.keys()[plan.part].to_lower()])
+			said.append("digging at %s: %s%s, %s" % [_at(base.global_position), works.Part.keys()[plan.part].to_lower(),
+				" (its turn)" if works._current.get(seat.team) == base else "", _open_at(seat, base.global_position)])
+	if his.turns > 0:
+		said.append("turns to dig passed on: %d" % his.turns)
+	if his.forgotten > 0:
+		said.append("forgotten sections taken back: %d" % his.forgotten)
 	return ", ".join(said)
+
+
+## The trench marked at a base and not dug yet, and how many of his men are near enough to be called to it.
+func _open_at(seat: Dictionary, at: Vector3) -> String:
+	var ground: Variant = seat.cmd.game.trench
+	var open := []
+	for cell: Variant in ground.works:
+		var job: Dictionary = ground.works[cell]
+		if job.get("team", -1) == seat.team and job.get("meta", {}).has("stroke") and _off(ground.centre_of(cell), at) <= ROUND_BASE:
+			open.append(ground.centre_of(cell))
+	if open.is_empty():
+		return "no trench open"
+	var men := 0
+	for sq: Variant in seat.cmd._my_squads(seat.team):
+		men += sq.alive().filter(func(man: Variant) -> bool:
+			return open.any(func(spot: Vector3) -> bool: return _off(man.body.global_position, spot) < ground.DIG_CALL)).size()
+	return "%d sections open, %d men in reach" % [open.size(), men]
 
 
 ## DEM digs as he always did.
@@ -162,6 +205,92 @@ func _spare_the_rear(seat: Dictionary, dug: Array) -> void:
 			plan.rest = works._now() + REST_S
 		else:
 			plan.part = works.Part.DONE
+
+
+## The sections that he marked for a trench which is in none of the game's drawings any more. One with a digger at it is
+## left alone until he goes, and so is all that an ally or you have marked. What is dug stays.
+func _take_back_forgotten(seat: Dictionary, now: float) -> void:
+	var works: Variant = seat.cmd.engineer
+	var ground: Variant = seat.cmd.game.trench
+	var drawn := {}
+	for drawing: Dictionary in works._designs.get(seat.team, {}).values():
+		# With a job it is wire or the like, and those are numbered on their own.
+		if drawing.has("lines") and not drawing.has("job"):
+			for stroke: int in drawing.ids:
+				drawn[stroke] = true
+	var gone := {}
+	var busy := {}
+	for cell: Variant in ground.works:
+		var job: Dictionary = ground.works[cell]
+		var stroke: int = job.get("meta", {}).get("stroke", 0)
+		if stroke == 0 or job.team != seat.team or drawn.has(stroke) or not works._strokes.get(seat.team, []).has(stroke):
+			continue
+		gone.get_or_add(stroke, ground.centre_of(cell))
+		if not job.crew.is_empty():
+			busy[stroke] = true
+	for stroke: int in gone:
+		if busy.has(stroke):
+			continue
+		var back: int = ground.unplan_stroke(stroke)
+		seat.cmd.net.credit(seat.team, back * load(SETTINGS).cost(load(TOOLS).Tool.TRENCH))
+		seat.works.forgotten += back
+		_say(seat, now, "%d sections at %s, marked for a trench the game no longer plans, taken back" % [back, _at(gone[stroke])])
+
+
+## The game calls off the base in turn when nobody digs there for two minutes. But it only looks while fewer than eight
+## spots are open on his side. In 14 matches since 23 December eight or more were open for 70% of the time, and one
+## base kept its turn for 10 minutes without a new section. So then he looks himself, by the game's own measure,
+## and does what the game would do.
+func _call_off_idle(seat: Dictionary, now: float) -> void:
+	var works: Variant = seat.cmd.engineer
+	var clock: float = works._now()
+	var base: Variant = works._current.get(seat.team)
+	var plan: Dictionary = works._positions.get(seat.team, {}).get(base.get_instance_id(), {}) if is_instance_valid(base) else {}
+	if plan.is_empty() or plan.has("spared") or plan.get("rest", 0.0) > clock or not _owns(seat, base):
+		seat.works.idle = {}
+		return
+	var idle: Dictionary = seat.works.idle
+	var done: float = works._progress_near(seat.team, base.global_position, works.OBST_FAR + 12.0)
+	if idle.get("base") != base.get_instance_id() or idle.part != plan.part or absf(idle.done - done) > 0.01:
+		seat.works.idle = {"base": base.get_instance_id(), "part": plan.part, "done": done, "since": clock}
+	elif clock - idle.since > works.PART_STALL and works._open_works(seat.team) >= works.STAKE_AHEAD:
+		works._call_off_position(seat.team, base, plan)
+		plan.merge({"freed": true, "rest": clock + works.PART_REST, "t": clock + works.PART_REST}, true)
+		_say(seat, now, "nobody has dug at his base at %s for %d s, called off" % [_at(base.global_position), works.PART_STALL])
+
+
+## A base that has been called off passes its turn to the first other one in front that isn't as far as wire yet, wasn't
+## called off lately itself, and has no enemy he knows of near. If there is none, it keeps its turn. The squad that the game
+## sends to dig goes along: it is sent to the base whose turn it is. Only for his own bases, an ally's turn is left alone.
+func _pass_the_turn(seat: Dictionary, dug: Array, now: float) -> void:
+	var works: Variant = seat.cmd.engineer
+	var clock: float = works._now()
+	var plans: Dictionary = works._positions.get(seat.team, {})
+	var rested: Dictionary = seat.works.rested
+	for base: Variant in dug:
+		var plan: Dictionary = plans.get(base.get_instance_id(), {})
+		if plan.get("rest", 0.0) > clock and not plan.has("spared"):
+			rested[base.get_instance_id()] = plan.rest
+	var from: Variant = works._current.get(seat.team)
+	if not is_instance_valid(from) or clock >= rested.get(from.get_instance_id(), -INF) + OTHERS_FIRST_S:
+		return
+	for base: Variant in dug:
+		var id: int = base.get_instance_id()
+		var plan: Dictionary = plans.get(id, {})
+		if plan.has("spared") or plan.get("part", 0) >= works.Part.OBSTACLES or clock < rested.get(id, -INF) + OTHERS_FIRST_S \
+				or seat.cmd.threat_at(seat.cmd.intel(seat.team), base.global_position, QUIET_M) > 0.0:
+			continue
+		# It may have begun again after its rest, and what is marked there would count against the next one.
+		var left: Dictionary = plans.get(from.get_instance_id(), {})
+		if not left.is_empty() and left.get("rest", 0.0) <= clock:
+			works._call_off_position(seat.team, from, left)
+			left.freed = true
+		works._current[seat.team] = base
+		# The game calls a base off by this clock, and it may have begun long ago.
+		works._position(seat.team, base, seat.cmd._forward_bearing(seat.team)).t = clock
+		seat.works.turns += 1
+		_say(seat, now, "nobody digs at his base at %s, so the one at %s has its turn" % [_at(from.global_position), _at(base.global_position)])
+		return
 
 
 func _hand_back(seat: Dictionary, plan: Dictionary) -> void:
@@ -240,7 +369,7 @@ func _site(seat: Dictionary, key: int, name: String, at: Vector3, now: float, ba
 	var sites: Dictionary = seat.works.sites
 	if not sites.has(key):
 		sites[key] = {"name": name, "at": at, "flag": key if base == null else -1, "base": 0 if base == null else key,
-			"id": 0, "stands": false, "paid": 0.0, "crew": 0, "men": 0, "inside": 0, "tries": TRIES, "look": 0, "next": now, "ordered": now,
+			"id": 0, "view": 1.0, "blind": 0, "whys": {}, "stands": false, "paid": 0.0, "crew": 0, "men": 0, "inside": 0, "tries": TRIES, "look": 0, "next": now, "ordered": now,
 			"dug": now}
 	return sites[key]
 
@@ -279,20 +408,66 @@ func _place(seat: Dictionary, site: Dictionary, now: float) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	if site.base != 0:
 		var base: Variant = instance_from_id(site.base)
-		return cmd.engineer._bunker_fit(seat.team, base, cmd.engineer._position(seat.team, base, cmd._forward_bearing(seat.team)))
+		var toward: Vector3 = cmd._forward_bearing(seat.team)
+		var there: Dictionary = cmd.engineer._bunker_fit(seat.team, base, cmd.engineer._position(seat.team, base, toward))
+		if there.is_empty() or _sees(seat, site, there, toward):
+			return there
+		seat.works.why = "no view at " + site.name if seat.works.why == "" else seat.works.why
+		return {}
 	var ahead: Vector3 = load(GUNS)._to_enemy(seat, seat.guns.flags[site.flag], site.at)
 	for i in PLACES:
-		var spot: Vector3 = site.at + ahead.rotated(Vector3.UP, ANGLES[site.look / OUT.size()]) * OUT[site.look % OUT.size()]
-		var fit: Dictionary = load(BUNKER).fit(cmd.game, spot, seat.team)
-		# The men at a flag dig nothing further from it.
-		if fit.ok and fit.front.dot(ahead) >= FACES and _off(fit.centre, site.at) <= load(GUNS).REACH:
-			return fit
+		var fit := _fit(seat, site.at, ahead, site.look, site.whys)
+		if not fit.is_empty():
+			if _sees(seat, site, fit, ahead):
+				return fit
+			site.blind += 1
 		site.look += 1
 		if site.look == ANGLES.size() * OUT.size():
 			site.look = 0
-			_one_less(seat, site, now, "no trench for a bunker at %s" % site.name)
+			var whys: Array = site.whys.keys()
+			whys.sort_custom(func(a: String, b: String) -> bool: return site.whys[a] > site.whys[b])
+			_one_less(seat, site, now, "no trench%s for a bunker at %s (%s)" % [" with a view" if site.blind > 0 else "", site.name,
+				", ".join(whys.map(func(why: String) -> String: return "%d %s" % [site.whys[why], why]))])
+			site.blind = 0
+			site.whys = {}
 			break
 	return {}
+
+
+## What fits at one of the places round a flag, or {} and one more for the reason in `whys`. The men there dig nothing
+## further from it.
+func _fit(seat: Dictionary, at: Vector3, ahead: Vector3, look: int, whys := {}) -> Dictionary:
+	var spot: Vector3 = at + ahead.rotated(Vector3.UP, ANGLES[look / OUT.size()]) * OUT[look % OUT.size()]
+	var fit: Dictionary = load(BUNKER).fit(seat.cmd.game, spot, seat.team)
+	var why: String = fit.why.to_lower() if not fit.ok else "facing elsewhere" if fit.front.dot(ahead) < FACES \
+		else "too far from the flag" if _off(fit.centre, at) > load(GUNS).REACH else ""
+	if why == "":
+		return fit
+	whys[why] = whys.get(why, 0) + 1
+	return {}
+
+
+## After an order at a flag: what the other places there would see, a few at a time. Only for the log.
+func _rate_others(seat: Dictionary, now: float) -> void:
+	var his: Dictionary = seat.works.others
+	if his.is_empty():
+		return
+	for i in PLACES:
+		var fit := _fit(seat, his.at, his.ahead, his.look)
+		if not fit.is_empty() and _off(fit.centre, his.centre) > OTHER_M:
+			his.best = maxf(his.best, load(GUNS)._view(seat, fit.centre, his.ahead))
+		his.look += 1
+		if his.look == ANGLES.size() * OUT.size():
+			_say(seat, now, "the bunker at %s: view %.0f%%, %s" % [his.name, 100.0 * his.view,
+				"no other place" if his.best < 0.0 else "the best other place %.0f%%" % (100.0 * his.best)])
+			seat.works.others = {}
+			return
+
+
+## Whether a gun sees enough from there. How much that is goes into the log with the order.
+func _sees(seat: Dictionary, site: Dictionary, fit: Dictionary, ahead: Vector3) -> bool:
+	site.view = load(GUNS)._view(seat, fit.centre, ahead)
+	return site.view >= load(GUNS).least_view
 
 
 func _order(seat: Dictionary, site: Dictionary, fit: Dictionary, price: float, now: float) -> void:
@@ -307,8 +482,12 @@ func _order(seat: Dictionary, site: Dictionary, fit: Dictionary, price: float, n
 	cmd.war.took(seat.team, "works", price)
 	site.merge({"id": bunker.get_instance_id(), "stands": false, "paid": price, "ordered": now, "dug": now}, true)
 	seat.works.ordered += 1
-	_say(seat, now, "a bunker for %d men ordered at %s, %.0f m from it at %s" % [fit.n, site.name, _off(fit.centre, site.at),
-		_at(fit.centre)])
+	# At a base the game names one place only.
+	_say(seat, now, "a bunker for %d men ordered at %s, %.0f m from it at %s, view %.0f%%" % [fit.n, site.name,
+		_off(fit.centre, site.at), _at(fit.centre), 100.0 * site.view])
+	if site.base == 0:
+		seat.works.others = {"name": site.name, "at": site.at, "ahead": load(GUNS)._to_enemy(seat, seat.guns.flags[site.flag], site.at),
+			"centre": fit.centre, "view": site.view, "look": 0, "best": -1.0}
 
 
 # --- What becomes of it ---

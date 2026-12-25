@@ -2,7 +2,7 @@
 
 FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-Version 0.1.16, for Defilade v0.1.261 on Windows. Offline skirmish only.
+Version 0.1.33, for Defilade v0.1.275 on Windows. Offline skirmish only.
 
 ## Install
 
@@ -55,13 +55,14 @@ For more of a challenge, set **Supply** to 150% or 200%, so the enemy gets more 
 | Bot | Plays under fog of war | Style |
 |---|---|---|
 | **FUBAR** | **Yes** | Builds an army first, guards what it holds, attacks in strength, and changes its plan with the match |
+| GAMBIT | Yes | Raids thinly held bases, mines supply roads, and gathers out of sight before a big attack |
 | ECHELON | Yes | Constant small attacks from several directions |
 | DEM | No | Picks a plan and changes it, with sudden all-in pushes |
 | SPEARHEAD | No | A rocket barrage, then a wide flank |
 | EXPERIMENTAL | No | SPEARHEAD with less risk |
 | PLAYER 1 | No | EXPERIMENTAL with a quick forward base, like a person's opening |
 
-The bots marked "No" always know where your units are (as of v0.1.261). FUBAR only knows what its side has seen, and it pays for everything like you do.
+The bots marked "No" always know where your units are (as of v0.1.275). FUBAR only knows what its side has seen, and it pays for everything like you do.
 
 FUBAR is based on DEM. This is what it does differently:
 
@@ -69,9 +70,9 @@ FUBAR is based on DEM. This is what it does differently:
 - **Air defense:** guards its headquarters, front base and helipad with missile teams, to survive an early helicopter rush. Buys anti-air vehicles only while it knows of an enemy helicopter, and spreads them over its bases.
 - **Helicopters:** strikes bases where it knows of no missile team, never a headquarters, and flies around the anti-air it knows of.
 - **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak or stops getting closer. Sends its whole army when the odds are good, plans another attack while a scouting party is out, and holds back only while it leads on flags and tickets.
-- **Defense:** puts machine gun posts at its bases and front flags, keeps squads on its front flags and on flags an enemy special forces team could drop on, sends men to a flag or base under attack, its ally's too, and goes to take back what it lost.
+- **Defense:** puts machine gun posts at its bases and front flags, and digs trenches at its front bases. Soldiers at a gun stay there when their squad leaves to attack. Keeps squads on its front flags and on flags an enemy special forces team could drop on, sends men to a flag or base under attack, its ally's too, and goes to take back what it lost.
 - **Tanks:** sends several rocket soldiers at once after an enemy tank, and repairs its own damaged vehicles.
-- **Supply lines:** supply trucks drive on their own, even into an ambush. When FUBAR loses two in quick succession on the same road, it holds the others back, goes after the attacker, and sends one ahead to test the road.
+- **Supply lines:** supply trucks drive on their own, even into an ambush. When FUBAR loses two in quick succession on the same road, it holds the others back, goes after the attacker, and sends one ahead to test the road. The road opens again when that truck gets through.
 
 ## Goals
 

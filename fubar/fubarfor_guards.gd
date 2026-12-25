@@ -7,9 +7,9 @@ extends RefCounted
 ## how many of those called to the reserve ever arrive.
 ##
 ## Nobody watches his other bases: SWITCHED_OFF in fubarfor.gd has the game's switch for that. In ten recorded matches
-## the watch took seven of his men on average. Of the 37 bases he lost, 19 fell to helicopters and 6 to men on foot. When
-## enemies came on foot, a base fell about as often with three to five men there as with none. fubarfor_alarm.gd and
-## fubarfor_rescue.gd send help when they come.
+## that watch took seven of his men on average, one or two at a base, too few to make a difference. Of the 51 bases he
+## lost there, 20 fell to men on foot and 19 to helicopters. When enemies came on foot, 16 of 22 bases with up to two men
+## fell, and 5 of 27 with three or more. fubarfor_alarm.gd and fubarfor_rescue.gd send help when they come.
 
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"

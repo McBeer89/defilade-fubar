@@ -226,7 +226,9 @@ func _job(seat: Dictionary, sq: Variant) -> String:
 	for ops: Array in cmd.ops._ops.values():
 		for op: Dictionary in ops:
 			if op.get("squads", []).has(sq):
-				return "operation %s" % load(OPS).Kind.find_key(op.kind)
+				# Not only the game's guards for supply roads are of that kind, but also what his other parts send men on.
+				return "operation %s%s" % [load(OPS).Kind.find_key(op.kind),
+					" (%s)" % op.get("note", "") if op.kind == load(OPS).Kind.ROAD_GUARD else ""]
 	if cmd.war.is_picket(seat.team, sq):
 		return "guard of a flag"
 	if cmd.war.force.holds_section(sq):
