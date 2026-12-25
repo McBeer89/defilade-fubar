@@ -11,7 +11,8 @@ extends RefCounted
 ## - The next ones: the game saves up for one only on a side with two or more generals. Alone, he
 ##   buys one from what is left over, and his next vehicle always takes that. So after his first
 ##   tank, what he puts aside for his next vehicle goes to a helicopter first. While he has one, even that
-##   has to wait until his strikes have paid, and so does a second helipad (see _may_join).
+##   has to wait until his strikes have paid, and so do a second helipad (see _may_join) and what the game
+##   orders for one that stands empty (see _hold_second).
 ## - Missile teams: the game buys them once it has seen an aircraft, and they walk off with the
 ##   army. So he buys one for his headquarters, one for his base nearest the enemy and one for his
 ##   helipad, in that order, and they stay there. In the recordings 37 of 46 visits by helicopters
@@ -20,6 +21,7 @@ extends RefCounted
 ##   the recordings one shot down 2 of 6 helicopters that came near, and two or more hit all 4.
 ## - An anti-air vehicle when fubarfor_antiair.gd wants one, unless he is saving for a helicopter.
 ##
+## No team is bought while his trucks stand (see _trucks_short).
 ## New bases, trucks and soldiers he badly needs come before all of this (see _urgent_first). A
 ## vehicle he has saved up for, which he then also gets, comes before all but the team at his
 ## headquarters (see _vehicle_first).
@@ -82,6 +84,13 @@ const DUE_S := 180.0
 const SHARE := 0.6
 ## After ordering anti-air he waits this long before ordering more, so losses don't drain him.
 const REBUY_S := 120.0
+## While his trucks stand at a closed road, or he has fewer of them than bases, he buys no missile team and
+## saves for none, unless he has seen an enemy helicopter. A helipad alone doesn't count here: on 25 December
+## he knew of one that never had a helicopter, and paid 376 of his last 461 for a team when his trucks had stood
+## for 3:44. In 64 simulated matches against GAMBIT 26 of 38 teams were
+## bought while they stood, on the road to three of his bases or more, and in the middle they stood for another
+## 4.8 minutes. The longest stop was about this long. Then he buys one anyway: something else may be wrong.
+const TRUCKS_FIRST_S := 600.0
 ## The same for the team at his front base, where more of them die.
 const FRONT_REBUY_S := 300.0
 ## The longest he keeps his money together for one vehicle, and the longest a full pot goes before
@@ -112,6 +121,9 @@ const SHUT_S := 60.0
 ## A second one flies beside the first only when the strikes have destroyed this many bases more than
 ## they have cost helicopters.
 const SECOND_PAYS := 2
+## How long the game takes him to have just lost two, and what marks these two as not real (see _hold_second).
+const MARK_S := 5.0
+const MARK := "fubar"
 ## The longest he saves for one helicopter, in case something keeps him from ever buying it.
 const TURN_S := 1200.0
 ## With a helipad there or going up, and half the price saved, he gets this much more. On 23 December the 20
@@ -143,9 +155,12 @@ const GUARDS_NEAR := 30.0
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("air"):
 		_start(seat, now)
+	_unmark(seat)
 	seat.air.tank = seat.air.tank or seat.cmd._tanks(seat.team) > 0
 	seat.air.flew = seat.air.flew or _helicopters(seat) > 0
+	seat.air.seen = seat.air.seen or _knows_of_helicopter(seat)
 	seat.air.flies = seat.air.flies or _knows_of_aircraft(seat)
+	seat.air.short = _trucks_short(seat, now)
 	_no_hinds(seat, now)
 	var first := _first_vehicle(seat, now)
 	_note_room(seat)
@@ -174,6 +189,7 @@ func run(seat: Dictionary, now: float) -> bool:
 	_set_dial(seat, POOL, NEVER_FULL if kept > 0.0 and _men_wait(seat) else null)
 	seat.air.saved = kept
 	seat.air.bank = seat.cmd.net.balance(seat.team)
+	_hold_second(seat, now)
 	return true
 
 
@@ -187,6 +203,8 @@ func line(seat: Dictionary) -> String:
 		out += ", %d extra orders for teams cancelled" % air.extra
 	if air.due:
 		out += ", the one at his headquarters comes first" + (", after a base or his last men" if air.waits else "")
+	if air.kept:
+		out += ", none for his headquarters while his trucks stand"
 	if not air.had_vehicle and air.vehicle > 0.0:
 		out += ", keeps %.0f for his first vehicle" % air.vehicle if air.no_pot <= NO_POT_S \
 			else ", keeps nothing for his first vehicle, as the game can make none"
@@ -218,9 +236,9 @@ func _start(seat: Dictionary, now: float) -> void:
 		"no_pot": 0.0, "most": 0.0, "goal": "", "at": now, "tank": false, "owed": saved > 0.0,
 		"since": now, "after": 0, "next_buy": 0.0, "next_front": 0.0, "front_due": false,
 		"posts": 0, "open": 0, "extra": 0, "for_front": false,
-		"can_wait": false, "main_open": false, "due": false, "due_s": 0.0, "next_due": 0.0, "waits": false,
-		"flies": false, "refused_s": 0.0, "passed": 0.0, "bought": 0, "full_at": -1.0, "held": 0.0, "holding": false,
-		"saved": 0.0, "queued": 0.0, "lent": 0.0,
+		"can_wait": false, "main_open": false, "short": false, "short_since": -1.0, "kept": false, "said": -1.0, "due": false, "due_s": 0.0, "next_due": 0.0, "waits": false,
+		"flies": false, "seen": false, "refused_s": 0.0, "passed": 0.0, "bought": 0, "full_at": -1.0, "held": 0.0, "holding": false,
+		"saved": 0.0, "queued": 0.0, "lent": 0.0, "no_second": false,
 		"easing": false, "flew": had_first, "early": "", "early_after": 0, "open_at": -INF, "whose": "", "why": ""}
 
 
@@ -246,6 +264,7 @@ func _set_dial(seat: Dictionary, dial: String, value: Variant) -> void:
 func give_back(seat: Dictionary) -> void:
 	for dial: String in [BANK, PAD, POOL]:
 		load(ADAPT)._st.get(seat.team, {}).get("base", {}).erase(dial)
+	_unmark(seat)
 
 
 # --- Saving up ---
@@ -636,6 +655,10 @@ func _urgent_first(seat: Dictionary) -> bool:
 	var economy: Variant = cmd.economy
 	if cmd._men(seat.team) < load(SETTINGS).i().ai_core_men:
 		return true
+	# Without a single truck he only keeps his hands off the money. The game buys that one itself, as one of the
+	# first things in its buying round and whatever BANK says, once the road to the base hasn't been shot at lately.
+	if _trucks(seat) == 0:
+		return true
 	var his: Variant = cmd.effective(seat.team)
 	var income := maxf(cmd.income_rate(seat.team), 0.05)
 	if not seat.air.due:
@@ -764,6 +787,31 @@ func _pays(seat: Dictionary) -> bool:
 func _may_join(seat: Dictionary) -> bool:
 	return not seat.has("strikes") or _has(seat) == 0 \
 		or seat.strikes.fallen.size() >= seat.strikes.lost + SECOND_PAYS
+
+
+## The game orders a helicopter for any helipad of his that stands empty, whatever his strikes have brought. On
+## 23 December one stood empty beside a living helicopter for 11 minutes in one match and for 6 in another, where it
+## then got a Black Hawk. So while a second one has to wait, his brain says that he has just lost two. Then the game
+## neither orders one nor saves for it. His own turn never sees these marks, and a few seconds after the last ones the
+## game takes no notice of them any more.
+func _hold_second(seat: Dictionary, now: float) -> void:
+	var cmd: Variant = seat.cmd
+	var waits: bool = cmd.brain != null and not _may_join(seat)
+	if waits:
+		var at: float = cmd._now() - cmd.brain.BURN_WINDOW + MARK_S
+		for i in 2:
+			cmd.brain._burns.get_or_add(seat.team, []).append({"role": load(VEHICLE).Kind.HIND, "t": at, MARK: true})
+	waits = waits and not cmd.net.hinds_over_pads(seat.team)
+	if waits and not seat.air.no_second:
+		print("[fubarfor] %d:%02d side %d: a helipad stands empty, but a second helicopter waits, with %d bases destroyed and %d lost" % [
+			int(now) / 60, int(now) % 60, seat.team, seat.strikes.fallen.size(), seat.strikes.lost])
+	seat.air.no_second = waits
+
+
+func _unmark(seat: Dictionary) -> void:
+	var brain: Variant = seat.cmd.brain
+	if brain != null and brain._burns.has(seat.team):
+		brain._burns[seat.team] = brain._burns[seat.team].filter(func(one: Dictionary) -> bool: return not one.has(MARK))
 
 
 ## His helicopters, and one on order, which may also be the game's.
@@ -945,16 +993,55 @@ func _note_due(seat: Dictionary, now: float) -> void:
 	if air.due_s > DUE_S:
 		air.due_s = 0.0
 		air.next_due = now + REBUY_S
-	air.due = air.main_open and (air.flies or (now >= TEAM_DUE_AT and _against_a_person(seat)) \
+	var due: bool = air.main_open and (air.flies or (now >= TEAM_DUE_AT and _against_a_person(seat)) \
 			or (now >= BOTS_MAIN_AT and air.had_vehicle)) \
 		and now >= maxf(air.next_buy, air.next_due) \
 		and seat.cmd._can_produce(seat.team, barracks, unit) and seat.cmd.net.has_men(seat.team, 2) \
 		and not _on_order(seat, barracks, unit)
+	air.due = due and not air.short
+	air.kept = due and air.short
 	if not air.main_open:
 		air.due_s = 0.0
+	if air.kept and air.said != air.short_since:
+		air.said = air.short_since
+		print("[fubarfor] %d:%02d side %d: no missile team for his headquarters while his trucks stand: %d wait, %d for %d bases, %.0f in the bank" % [
+			int(now) / 60, int(now) % 60, seat.team, _waiting(seat), _trucks(seat), _supplied(seat).size(),
+			seat.cmd.net.balance(seat.team)])
 	if air.due and not was:
 		print("[fubarfor] %d:%02d side %d: a missile team for his headquarters comes first now, with %.0f in the bank" % [
 			int(now) / 60, int(now) % 60, seat.team, seat.cmd.net.balance(seat.team)])
+
+
+func _knows_of_helicopter(seat: Dictionary) -> bool:
+	return seat.cmd._pic(seat.team).hulls.values().any(func(hull: Dictionary) -> bool: return hull.get("heli", false))
+
+
+## Whether his supply is stopped, so that a missile team has to wait.
+func _trucks_short(seat: Dictionary, now: float) -> bool:
+	var air: Dictionary = seat.air
+	if _waiting(seat) == 0 and _trucks(seat) >= _supplied(seat).size():
+		air.short_since = -1.0
+		return false
+	if air.short_since < 0.0:
+		air.short_since = now
+	return not air.seen and now - air.short_since < TRUCKS_FIRST_S
+
+
+## How many of his trucks fubarfor_trucks.gd holds before a closed road.
+func _waiting(seat: Dictionary) -> int:
+	var his: Dictionary = seat.get("trucks", {})
+	return his.get("gate", 0) + his.get("waiting", {}).size()
+
+
+## How many trucks his bases have. The game counts one as gone from when it is shot until the next is bought or,
+## at his headquarters, made for nothing.
+func _trucks(seat: Dictionary) -> int:
+	return _supplied(seat).reduce(func(n: int, base: Variant) -> int: return n + seat.cmd.net.lorries_of(base), 0)
+
+
+func _supplied(seat: Dictionary) -> Array:
+	return seat.cmd.net.fobs.filter(func(base: Variant) -> bool:
+		return _owns(seat, base) and base.built and base.hp > 0.0)
 
 
 ## What is missing and can be made, the most urgent first.
@@ -967,7 +1054,7 @@ func _anti_air_wanted(seat: Dictionary, turn: bool, now: float) -> Array:
 	# factory, nor his first tank or helicopter, unless he knows of an enemy helicopter or helipad.
 	var had_one: bool = seat.air.tank or seat.air.flew
 	var from := BOTS_REST_AT if seat.air.can_wait else BOTS_MAIN_AT
-	if seat.air.open > 0 and (now >= from or _aircraft_early(seat)) and (not seat.air.can_wait \
+	if seat.air.open > 0 and not seat.air.short and (now >= from or _aircraft_early(seat)) and (not seat.air.can_wait \
 			or (seat.cmd.net.facility_count(seat.team, kinds.FACTORY) > 0 \
 				and (had_one or seat.air.flies) \
 				and (not seat.air.for_front or now >= seat.air.next_front))):
@@ -1106,9 +1193,8 @@ func _helipads(seat: Dictionary) -> Array[Vector3]:
 
 ## By what he has seen himself.
 func _knows_of_aircraft(seat: Dictionary) -> bool:
-	var picture: Variant = seat.cmd._pic(seat.team)
-	return picture.hulls.values().any(func(hull: Dictionary) -> bool: return hull.get("heli", false)) \
-		or picture.sheds.values().any(func(shed: Dictionary) -> bool: return shed.kind == load(FACILITY).Kind.HELIPAD)
+	return _knows_of_helicopter(seat) or seat.cmd._pic(seat.team).sheds.values().any(
+		func(shed: Dictionary) -> bool: return shed.kind == load(FACILITY).Kind.HELIPAD)
 
 
 func _has_missile_guard(seat: Dictionary, at: Vector3) -> bool:

@@ -58,7 +58,8 @@ func run(seat: Dictionary, now: float) -> bool:
 	var still := {}
 	var out := {}
 	var nowhere: Array[Dictionary] = []
-	for g: Dictionary in war.force._groups.get(war.force._k(seat.team), []):
+	var groups: Array = war.force._groups.get(war.force._k(seat.team), [])
+	for g: Dictionary in groups:
 		# How far each man's squad has to go.
 		var ways: Array[float] = []
 		var here := Vector3.ZERO
@@ -93,8 +94,7 @@ func run(seat: Dictionary, now: float) -> bool:
 		var is_lesser: bool = (is_small or (g.plan == kinds.Plan.PROBE and on_foot)) \
 			and g.plan != kinds.Plan.AIRBORNE and not g.has("mounted") and _apart(here, his.from) < WENT
 		var stands: bool = now - his.came >= (LESSER_S if is_lesser else NEARER_S) and left > AT_TARGET
-		# One with an "op" is part of a larger attack.
-		if (stands or (is_small and now - his.since >= SMALL_S and first > AT_TARGET)) and g.get("op", 0) == 0:
+		if (stands or (is_small and now - his.since >= SMALL_S and first > AT_TARGET)) and not _has_others(g, groups):
 			nowhere.append(g)
 			print("[fubarfor] %d:%02d side %d: F%d goes home, %d men who set off %d s ago, %s from %s, no nearer for %d s" % [
 				int(now) / 60, int(now) % 60, seat.team, g.id, men, now - his.since,
@@ -105,6 +105,14 @@ func run(seat: Dictionary, now: float) -> bool:
 	for g: Dictionary in nowhere:
 		load(MASS).end(seat, g, "pulled back: it got nowhere")
 	return true
+
+
+## The game sends a larger attack in several groups with the same "op". One of them may wait for the others, so it stays
+## as long as another one is out. In the match of 24 December, 21:52, ten men stood from 16:42 to the end, for the last
+## four minutes as all that was left of such an attack.
+func _has_others(g: Dictionary, groups: Array) -> bool:
+	return g.get("op", 0) != 0 and groups.any(func(other: Dictionary) -> bool:
+		return not is_same(other, g) and other.get("op", 0) == g.op)
 
 
 func line(seat: Dictionary) -> String:

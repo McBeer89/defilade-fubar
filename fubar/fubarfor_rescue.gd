@@ -8,7 +8,9 @@ extends RefCounted
 ##
 ## So this lends men of whole squads from further off, the nearest first, until there are EDGE times as many as the
 ## enemies he knows of. A squad that gathers for an attack counts too, and so do the guards of quiet flags and bases. A
-## flag keeps two men. Of an attack that has set off already, only the squads that are still near the base stay.
+## flag keeps two men. Of an attack that has set off already, only the squads that are still near the base stay, and
+## only when too few others are near it: hardly anybody comes back from there to his attack. The army's attack counts as
+## one that has set off, also while it gathers.
 ##
 ## Each man gets an order of his own: he runs there, some 4 m a second, and doesn't stop to fight. They don't wait for
 ## each other: in 128 staged raids that saved no base, for whoever is there first stops the enemy's clock.
@@ -67,6 +69,12 @@ const QUIET_R := 200.0
 ## Of an attack that has set off, a squad this near the base stays. In staged raids 9 to 12 men marched off from beside
 ## his headquarters with the enemy 100 m from it, and it fell.
 const PASSING := 150.0
+## It goes on with its attack while there are so many other men for each enemy he knows of as near to the base, without
+## those of attacks that have set off. In 14 recorded cases 55 men stayed, and two came half the way to their target
+## later. With one other man for each, there would have been more enemies than others in 4 of 11 cases, for he doesn't
+## know of all of them. With one and a half it was none of 7, and that is what he sends to a base (EDGE). Nobody
+## knows whether the 55 saved those bases. In 16 simulated matches squads went on past 20 raids, and no base fell.
+const ENOUGH := 1.5
 
 ## To take a base back they gather this far from it and not this near to an enemy. In seven recorded tries they did it
 ## 70 m off, and 40 of the 112 of his side who fell around those bases lay 46 to 95 m from them before anybody had gone
@@ -119,7 +127,7 @@ var _hold: Object = load(HOLD).new()
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("rescue"):
 		seat.rescue = {"on": {}, "bases": {}, "rest": {}, "men": {}, "times": 0, "allies": 0, "went": 0, "held": 0, "fell": 0,
-			"tries": 0, "back": 0, "given_up": 0, "lost": 0, "why": {}}
+			"tries": 0, "back": 0, "given_up": 0, "lost": 0, "went_on": 0, "stayed": 0, "why": {}}
 		_free_left_behind(seat)
 	var his: Dictionary = seat.rescue
 	his.men.clear()
@@ -142,6 +150,10 @@ func line(seat: Dictionary) -> String:
 	var out := "help for raided bases: %d times, held %d, fell %d, fallen bases gone for: %d, taken back %d, given up %d, " % [
 		his.times, his.held, his.fell, his.tries, his.back, his.given_up] + "men sent %d, lost %d, for an ally %d times" % [
 		his.went, his.lost, his.allies]
+	if his.get("went_on", 0) > 0:
+		out += ", squads that went on with their attack: %d" % his.went_on
+	if his.get("stayed", 0) > 0:
+		out += ", squads that stayed with the army, which gathers: %d" % his.stayed
 	for why: String in his.why:
 		out += ", nobody sent %d times: %s" % [his.why[why], why]
 	return out
@@ -159,7 +171,7 @@ func give_back(seat: Dictionary) -> void:
 func _new(place: Dictionary, now: float, back: bool) -> Dictionary:
 	return {"id": place.id, "at": place.at, "name": place.name, "mine": place.mine, "back": back, "since": now, "heard": now,
 		"from": now if place.mine else now + ALLY_S, "stage": "", "rally": Vector3.INF, "losing": -1.0, "men": {},
-		"orders": {}, "onto": {}, "near": {}, "cant": {}, "went": 0, "lost": 0, "why": ""}
+		"orders": {}, "onto": {}, "near": {}, "cant": {}, "go_on": [], "said": {}, "went": 0, "lost": 0, "why": ""}
 
 
 ## Remembers his side's finished bases, so that he sees when it has lost one. The men on their way to a raided base take
@@ -272,11 +284,17 @@ func _finish(seat: Dictionary, one: Dictionary, what: String, now: float) -> boo
 ## Whole squads, the nearest first, until they are enough. The first ones only go when all of those who can come are at
 ## least LEAST for each enemy.
 func _send_more(seat: Dictionary, one: Dictionary, foes: int, others: Array, now: float) -> void:
+	var near := 0 if one.back else _near_it(seat, one)
+	one.go_on = _passing(seat, one) if not one.back and near >= ENOUGH * foes else []
 	var able := _able(seat, one) + (_at_allies(seat, one) if one.mine else [])
 	# Those who only wait at the base don't defend it before they are told to: they would leave with their squad.
 	var idle := 0
 	for lent: Dictionary in able:
 		idle += lent.men.filter(func(man: Variant) -> bool: return _off(man, one.at) <= HOME).size()
+	# Nor do those who go on with their attack.
+	for sq: Variant in one.go_on:
+		idle += others.filter(func(body: Variant) -> bool:
+			return sq.alive().any(func(man: Variant) -> bool: return is_same(man.body, body))).size()
 	var ours: int = others.size() - idle + one.men.size()
 	var lack := ceili(EDGE * (maxi(foes, TAKERS) if one.back else foes)) - ours
 	if one.back:
@@ -284,6 +302,16 @@ func _send_more(seat: Dictionary, one: Dictionary, foes: int, others: Array, now
 	lack = mini(lack, MOST - one.men.size())
 	if lack <= 0:
 		return
+	for sq: Variant in one.go_on:
+		if not one.said.has(sq.get_instance_id()):
+			one.said[sq.get_instance_id()] = true
+			var attack := _attack(seat, sq)
+			var gathers: bool = attack.phase == load(FORCE).Phase.FORM
+			var count := "stayed" if gathers else "went_on"
+			seat.rescue[count] = seat.rescue.get(count, 0) + 1
+			_say(seat, now, "%s is raided: a squad of %d %s attack %s, %.0f m off. %d others within %.0f m, %d enemies" % [
+				one.name, sq.alive().size(), "stays with the gathering" if gathers else "goes on with", _name_of(attack),
+				_apart(sq.centre(), one.at), near, PASSING, foes])
 	var most := 0
 	for lent: Dictionary in able:
 		most += lent.men.size()
@@ -307,8 +335,7 @@ func _send_more(seat: Dictionary, one: Dictionary, foes: int, others: Array, now
 		squads += 1
 		var attack := _attack(seat, lent.sq)
 		if not attack.is_empty():
-			from += ", %d men from attack %s" % [lent.men.size(),
-				"C%d" % attack.op if attack.get("op", 0) != 0 else "F%d" % attack.id]
+			from += ", %d men from attack %s" % [lent.men.size(), _name_of(attack)]
 		sent += lent.men.size()
 		last = lent.off
 	if sent == 0:
@@ -468,7 +495,7 @@ func _can_wait(seat: Dictionary, one: Dictionary, sq: Variant) -> bool:
 	var cmd: Variant = seat.cmd
 	var g := _attack(seat, sq)
 	if not g.is_empty():
-		return (g.phase == load(FORCE).Phase.FORM and not g.get("claim", false)) or _apart(sq.centre(), one.at) <= PASSING
+		return not _keeps_its_squads(g) or (_apart(sq.centre(), one.at) <= PASSING and not one.go_on.has(sq))
 	var tasks: Dictionary = load(COMMANDER).Task
 	var job: Dictionary = cmd._plan.get(sq.get_instance_id(), {})
 	if job.get("tunnel", false):
@@ -476,6 +503,46 @@ func _can_wait(seat: Dictionary, one: Dictionary, sq: Variant) -> bool:
 	if job.get("task", -1) == tasks.GARRISON:
 		return _foes(seat, sq.centre(), QUIET_R, SEEN_S) == 0
 	return job.get("task", -1) in [tasks.SCREEN, tasks.DIG]
+
+
+## An attack that has set off keeps its squads, and so does the army's while it gathers: the game marks that one with
+## "claim", so that nothing else takes them. Few come back to an attack that gathers either: 4 of 63 lent men came half
+## the way to its target.
+func _keeps_its_squads(g: Dictionary) -> bool:
+	return g.phase != load(FORCE).Phase.FORM or g.get("claim", false)
+
+
+## The squads of those attacks.
+func _attackers(seat: Dictionary) -> Array:
+	var out := []
+	var force: Variant = seat.cmd.war.force
+	for g: Dictionary in force._groups.get(force._k(seat.team), []):
+		if _keeps_its_squads(g):
+			out.append_array(g.get("secs", []).filter(func(sq: Variant) -> bool:
+				return is_instance_valid(sq) and not sq.alive().is_empty()))
+	return out
+
+
+## Those of them that are near this base and could stay: in no fight, and not sent to a base already.
+func _passing(seat: Dictionary, one: Dictionary) -> Array:
+	return _attackers(seat).filter(func(sq: Variant) -> bool:
+		return _apart(sq.centre(), one.at) <= PASSING and not sq.in_contact() \
+			and not sq.alive().any(func(man: Variant) -> bool: return man.has_meta(MARK)))
+
+
+## How many of his side's fighting men are near this base. Those of attacks that keep their squads leave again and don't
+## count, unless they are here to help.
+func _near_it(seat: Dictionary, one: Dictionary) -> int:
+	var leave := {}
+	for sq: Variant in _attackers(seat):
+		for man: Variant in sq.alive():
+			if not one.men.has(man.get_instance_id()):
+				leave[man.body] = true
+	return _within(_fighters(seat).filter(func(body: Variant) -> bool: return not leave.has(body)), one.at, PASSING)
+
+
+func _name_of(attack: Dictionary) -> String:
+	return "C%d" % attack.op if attack.get("op", 0) != 0 else "F%d" % attack.id
 
 
 ## The attack this squad belongs to, or {}.

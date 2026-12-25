@@ -11,6 +11,8 @@ const OPS := "res://scripts/logistics/rts_ops.gd"
 const ODDS := "res://scripts/logistics/rts_estimator.gd"
 const SETTINGS := "res://scripts/core/rts_settings.gd"
 const MASS := "user://mods/fubar/fubarfor_mass.gd"
+## How the notes of the counter-attacks end that fubarfor_alarm.gd starts.
+const ALARM := ", before it is hit"
 
 ## His id, as in fubarfor.gd.
 const ID := "experimental_fubarfor"
@@ -25,6 +27,8 @@ const SPLIT := 25
 const MAIN := 16
 ## If it hasn't set off by then, the game's usual check decides how it ends.
 const LONGEST_S := 190.0
+## At worse odds than this the game doesn't turn an attack that gathers on anybody.
+const TURNS_AT := 0.8
 ## An attack is near its target from here on, as in fubarfor_ways.gd.
 const NEAR := 250.0
 ## fubarfor_mass.gd says every second who waits. If it hasn't for this long, it has failed, and nobody
@@ -100,17 +104,37 @@ func flush(force, team: int, keep: Array) -> void:
 			g.close = true
 
 
-## Whom the game has just sent in its place, a moment ago in this same round.
+## Whom the game has just sent in its place, a moment ago in this same round, and who wanted it so. Only those that
+## would have turned round without the mark from flush() count.
 func _count_answers(force, team: int, forming: Dictionary) -> void:
 	if not forming.get("close", false):
 		return
 	var kinds: Dictionary = load(OPS).Kind
 	var ops: Variant = force.cmd.ops
 	for op: Dictionary in ops._ops.get(ops._k(team), []):
-		if op.kind in [kinds.COUNTER, kinds.HUNT] and ops._now() - op.started < 0.1:
-			_army(force, team).stayed += 1
-			force._event(team, "F%d goes on gathering, %d of %d men so far. In its place: %s" % [
-				forming.id, force._men(forming), forming.men_want, op.note])
+		# His alarm starts its own without asking an attack.
+		if op.kind in [kinds.COUNTER, kinds.HUNT] and ops._now() - op.started < 0.1 and not op.note.ends_with(ALARM):
+			var mix: Dictionary = load(ODDS).mix_of(forming.secs, forming.hulls)
+			var closer: Variant = force.cmd.brain.closer
+			var may: bool = closer == null or closer.home_pressed(team, mix)
+			var no := _games_no(force, team, forming, op.at, mix)
+			_army(force, team).stayed += int(not may and no == "")
+			force._event(team, "F%d goes on gathering, %d of %d men so far. FUBAR's rule: %s. The game: %s. In its place: %s" % [
+				forming.id, force._men(forming), forming.men_want, "may turn" if may else "stays",
+				"may turn" if no == "" else no, op.note])
+
+
+## Why the game itself wouldn't turn this attack on the enemies there, or nothing if it would. These are its own
+## checks, in its order.
+func _games_no(force, team: int, g: Dictionary, at: Vector3, mix: Dictionary) -> String:
+	var reckons: Script = load(ODDS)
+	if reckons.men_equiv(mix) < 2 * load(FORCE).SECTION_MIN_MEN:
+		return "too few men"
+	if not force._answer_home(team, g, at):
+		return "half gathered, and too far away"
+	var theirs: Dictionary = force.cmd.brain.defence(team, at, 70.0, 0.25)
+	var odds: float = reckons.ratio(mix, theirs.mix, theirs.fort, theirs.unc)
+	return "" if odds >= TURNS_AT else "odds of %.2f" % odds
 
 
 ## The game's own checks for a squad that is to join. An enemy far off is none of them here: the

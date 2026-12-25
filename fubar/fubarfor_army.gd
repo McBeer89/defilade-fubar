@@ -80,5 +80,5 @@ func line(seat: Dictionary) -> String:
 		went = "%d (men in each: %s), %d of them in groups" % [
 			his.went.size(), " ".join(his.went.map(func(men: int) -> String: return str(men))), his.in_groups]
 	return ("attacks of the whole army: %s, %d men could come now, %d attacks went on past enemies on their way"
-		+ ", %d set off without having gathered, %d formed although a look held a place, kept gathering while others answered: %d") % [
+		+ ", %d set off without having gathered, %d formed although a look held a place, kept gathering by his own rule alone while others answered: %d") % [
 			went, his.can_come, his.went_on.size(), his.as_it_is, his.beside, his.stayed]

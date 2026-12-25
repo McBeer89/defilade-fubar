@@ -27,7 +27,7 @@ extends Node
 ## It also prints one line a minute for every seat, tagged [fubarfor].
 
 ## The public installer shows this too. Raise it with every version that goes out.
-const VERSION := "0.1.16"
+const VERSION := "0.1.33"
 ## Saved matches have his id, so that keeps the name he had first, and so do the files.
 const ID := "experimental_fubarfor"
 const TITLE := "FUBAR"
@@ -65,7 +65,7 @@ const PARTS_DIR := "user://mods/fubar/"
 const PARTS: Array[String] = ["fubarfor_strikes", "fubarfor_antiair", "fubarfor_air", "fubarfor_flags",
 	"fubarfor_economy", "fubarfor_sites", "fubarfor_outposts", "fubarfor_trucks", "fubarfor_digging", "fubarfor_attacks",
 	"fubarfor_hunt", "fubarfor_assault", "fubarfor_onward", "fubarfor_mend", "fubarfor_tanks", "fubarfor_relief", "fubarfor_army", "fubarfor_posts",
-	"fubarfor_mass", "fubarfor_ways",
+	"fubarfor_gunners", "fubarfor_mass", "fubarfor_ways",
 	"fubarfor_stuck", "fubarfor_guards", "fubarfor_rescue", "fubarfor_alarm", "fubarfor_guns", "fubarfor_works", "fubarfor_squads",
 	"fubarfor_diggers", "fubarfor_plan", "fubarfor_vehicles", "fubarfor_hold"]
 const DEPUTY := PARTS_DIR + "fubarfor_deputy.gd"

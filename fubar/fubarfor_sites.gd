@@ -19,6 +19,12 @@ extends RefCounted
 ## row beside a flag of the enemy's, 82 to 94 m from it. None was ever begun, and he had two bases until
 ## 25:26. So he gives such a site up himself, sooner, and doesn't go back there for a while. In 19 matches
 ## 25 sites had an enemy near after 45 seconds, nobody at work and no digger within 500 m: 22 were never built.
+##
+## In the match of 24 December, 23:43, he planned a base 31 m from a flag the enemy had held for 18 minutes. He knew of
+## no man there, so nothing spoke against it, and it held up his other bases for three minutes. The trench round a base
+## lies 28 m out, so there it would have run through the enemy's flag. Hence no base within 60 m of one. That number is
+## judgement: of 184 sites only this one was so near when he picked it. Farther out the count speaks against a rule: of
+## 19 sites 60 to 120 m from an enemy's flag 5 became good bases, and one of them stood 86 m from it to the end.
 
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const FRONT_PLAN := "res://scripts/logistics/rts_front_plan.gd"
@@ -34,6 +40,8 @@ const HIS_ID := "experimental_fubarfor"
 ## No base this near an enemy man he knows of, unless a digger of his is within the other distance.
 const FOE_M := 120.0
 const DIGGER_M := 500.0
+## Nor this near a flag the enemy holds, whoever he knows of there.
+const FLAG_M := 60.0
 ## Any man of the side founds a base, whoever planned it. So he stays with his site when the side has
 ## a man this much nearer to it than to his ally's.
 const CLEARLY_M := 50.0
@@ -83,6 +91,7 @@ const ALLYS_PLAN := "his ally plans one there"
 const ALLY_FIRST := "his ally founded one there first"
 const FIGHT := "enemies there and no digger near"
 const FAILED := "a base failed there lately"
+const ENEMYS_FLAG := "the enemy holds the flag beside it"
 
 ## What his own search asks the game's commander. If an update takes one of these away, the game chooses.
 const ASKS: Array[StringName] = [&"_spaced_ok", &"_road_ok", &"_avoided", &"_site_seen_ok", &"_site_pre", &"_site_score",
@@ -138,8 +147,8 @@ func line(seat: Dictionary) -> String:
 ## The best site for his next base, or an empty dictionary. The game's commander says how good a spot is,
 ## as for its own generals. He leaves out what an ally has planned, what he left or lost lately, any spot near
 ## an enemy man he knows of, and any his men can't walk to. If that finds nothing, the next search takes those as
-## well, as the game does. Where he can't search himself, the game does it. Too soon after a search the answer is
-## nothing.
+## well, as the game does. A spot beside a flag of the enemy's he never takes. Where he can't search himself,
+## the game does it. Too soon after a search the answer is nothing.
 static func pick(seat: Dictionary) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	var his := _his(seat)
@@ -238,7 +247,8 @@ static func _view(seat: Dictionary, any_spot: bool) -> Dictionary:
 	var view := {"first": not cmd._owns_base(seat.team), "apart": cmd.net.min_spacing(), "his": cmd.effective(seat.team),
 		"enemies": [] if any_spot else enemies, "beside": enemies if any_spot else [],
 		"out": [] if any_spot else _left_out(seat), "home": cmd._gate_of(seat.team),
-		"away": cmd._enemy_ground(seat.team), "extra": cmd._site_pre(seat.team), "line": {}, "ground": {}, "front": front}
+		"away": cmd._enemy_ground(seat.team), "extra": cmd._site_pre(seat.team), "line": {}, "ground": {}, "front": front,
+		"flags": _enemys_flags(seat)}
 	if view.first:
 		return view
 	view.ground = front.scan(cmd, seat.team)
@@ -266,7 +276,19 @@ static func _may_use(seat: Dictionary, at: Vector3, view: Dictionary) -> bool:
 	return view.front.legal(view.ground, at) and cmd._site_seen_ok(seat.team, at, view.extra) \
 		and not cmd._avoided(seat.team, at) and cmd._spaced_ok(at, seat.team, view.apart) and cmd._road_ok(at) \
 		and not view.out.any(func(no: Dictionary) -> bool: return _off(no.at, at) < no.within) \
+		and not _beside(view.flags, at) \
 		and cmd.threat_at(view.enemies, at, FOE_M) <= 0.0
+
+
+## Who holds a flag is on everybody's map.
+static func _enemys_flags(seat: Dictionary) -> Array:
+	if seat.cmd.net.points == null:
+		return []
+	return seat.cmd.net.points.points.filter(func(flag: Variant) -> bool: return flag.holder >= 0 and flag.holder != seat.team)
+
+
+static func _beside(flags: Array, at: Vector3) -> bool:
+	return flags.any(func(flag: Variant) -> bool: return _off(flag.at, at) < FLAG_M)
 
 
 ## The first of these sites where the game lets him build, and to which his men can walk. With `any_spot` no way there
@@ -315,6 +337,8 @@ func _fault(seat: Dictionary, at: Vector3) -> String:
 			return ALLYS_PLAN
 	if _in_a_fight(seat, at):
 		return FIGHT
+	if _beside(_enemys_flags(seat), at):
+		return ENEMYS_FLAG
 	# Only the game's own choice can be there.
 	if seat.sites.out.any(func(left: Dictionary) -> bool:
 			return left.within == FAILED_M and left.until > cmd._now() and _off(left.at, at) < FAILED_M - HOUSE_M):
@@ -340,8 +364,8 @@ static func _allies(seat: Dictionary) -> Array:
 
 
 ## Another site, and the same men go there. Without one he keeps a site his ally wants as well, the
-## first to get there has it, and also one where a base failed. In a fight he drops it all the same, and the
-## game looks again when it next would.
+## first to get there has it, and also one where a base failed. In a fight or beside a flag of the enemy's he drops
+## it all the same, and the game looks again when it next would.
 func _leave(seat: Dictionary, stake: Dictionary, why: String, now: float) -> void:
 	var cmd: Variant = seat.cmd
 	var his: Dictionary = seat.sites
@@ -352,7 +376,7 @@ func _leave(seat: Dictionary, stake: Dictionary, why: String, now: float) -> voi
 		next = _search(seat, Vector3.INF)
 		if next.is_empty():
 			his.next_pick = cmd._now() + NONE_S
-	if next.is_empty() and why != FIGHT:
+	if next.is_empty() and why != FIGHT and why != ENEMYS_FLAG:
 		return
 	var party: Variant = stake.get("sq")
 	_note(seat, stake.at, why, next, now)

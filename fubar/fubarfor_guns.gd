@@ -18,14 +18,34 @@ extends RefCounted
 ## The men who guard the flag dig it, never a digger of his: those flags lie in front. The game puts a man on every gun of his side that has one within 46 m
 ## who isn't his squad's leader.
 ##
-## They are paid from what is spare: a squad his manpower allows, a base and all he saves for come first, and
-## so does his second base. The game keeps no book of these, so an order nobody takes up is his own to call off.
+## The log says how much each one sees past houses and walls, and what the best other place would have had. The game rates
+## that for its own guard posts, but not for guns. With `least_view` above 0 none goes where the view is less.
+##
+## A squad his manpower allows and a base come before them, and so does his second base. What he saves for a
+## helicopter, a missile team, vehicles and buildings doesn't: two posts cost 68, a helicopter 1,459. In ten matches the
+## bank held a post beside his reserve in 196 of the 216 minutes in which he said that he had no money for one or was saving.
+## The game keeps no book of these, so an order nobody takes up is his own to call off.
+##
+## Six of 34 posts at flags in his matches seem to have run out of ammunition, some for ten minutes. Near a base, a troop
+## carrier or an ammunition truck a gun is filled by itself, and none of the six had been near one. Mostly he had no such truck,
+## though he could have paid for it: it comes last in what the game buys. So he asks the game for one as soon as a gun of his at
+## a flag is on its last belt where no supply reaches it. The game parks its first truck behind the most remote gun or flag
+## that has men, and keeps to it. In simulated matches that was never the gun that had asked, so he tells it which one.
+##
+## The log also says what his guns hit. Nothing he does depends on that: whether a gun post holds anything off can't be told
+## from the recordings, which don't say who shot whom.
 
 const SETTINGS := "res://scripts/core/rts_settings.gd"
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const GENERAL := "res://scripts/logistics/exp_general.gd"
 const ROSTER := "res://scripts/logistics/general_roster.gd"
 const DIGGERS := "res://scripts/logistics/rts_digger.gd"
+## Rates the view from a place.
+const POST_MIND := "res://scripts/logistics/rts_post_mind.gd"
+const COVER := "res://scripts/ai/cover_point.gd"
+const TOOLS := "res://scripts/ui/command.gd"
+## Knows what supply reaches a place.
+const AURA := "res://scripts/logistics/ammo_aura.gd"
 
 ## Where each post may go: radians to one side of the way to the enemy, the best first.
 const ANGLES := [0.6, 0.45, 0.75, 0.3, 0.9]
@@ -35,13 +55,19 @@ const NEAR := 90.0
 ## How long he waits after a look that got him no post, and how many refusals he takes.
 const AGAIN_S := 10.0
 const TRIES := 3
+## A place needs this share of the view it would have without houses. At 0 he refuses none, until real matches have shown
+## where the line belongs. The game looks 45, 80 and 115 m out in seven directions, up to 52 degrees to each side, and a gun
+## turns 58. The three in the middle as far as 45 m, or one of them all the way, are 17%. Only the tests change it.
+static var least_view := 0.0
 ## The bases that stand this early are the ones he starts with.
 const START_S := 5.0
 
 ## How far from the flag a post goes. The game allows none within 9.6 m of a flag, plus half a
 ## cell, which makes it 12.2 m at worst. A guard digs only what is within REACH of his own place, and the
 ## first one's is at the flag, if he doesn't take cover. The middle of the cell may be some 2 m further off, so
-## a place within REACH comes before all others. Men man a post within 46 m.
+## a place within REACH comes before all others, and for a flag's first post that also goes for the other side of the
+## way to the enemy: it is as good. One side alone has such a place at three flags in four on open ground, both at 19 in
+## 20. In his matches 30 of 41 posts at 12 and 13 m were finished, and 4 of 9 at 14 m. Men man a post within 46 m.
 const FLAG_M := 12.5
 const REACH := 13.0
 ## Radians to one side of the way to the enemy, the best first.
@@ -61,6 +87,8 @@ const NEVER := 1 << 60
 ## What the game puts aside for a tank lies in a pot of its own, so what is beside that may be spent. While it
 ## saves for anything else, the posts wait.
 const IN_A_POT := "a tank"
+## The one thing he saves for that comes before a post at a flag.
+const NEXT_BASE := "the next base"
 const BANK := "ai_bank_floor"
 ## A squad of the biggest kind, in men and supply.
 const SQUAD_MEN := 8.0
@@ -77,14 +105,46 @@ const ONE_SIDE := 0.5
 ## too, because often nobody was left to see them.
 const ATTACK := 600.0
 
+## A post this near a base of his is the base's.
+const BASE_M := 60.0
+## After so long without a turn of his, in milliseconds, he counts no more shots: the seat isn't his any more.
+const DEAF_MS := 30000
+## So long after he has lost his last ammunition truck he orders no other for a gun. Of 16 lost in his matches 11 were on the
+## road, 9 of those within two and a half minutes of being built. After four minutes enemies were still there at 10 places
+## of 14, after five at 6 of 13. The game itself takes two losses within five minutes for too many.
+const LOST_S := 300.0
+## So long his truck keeps to one gun before he sends it to another. In that time it drives some 600 m.
+const STAY_S := 120.0
+## The game tells who fired, from where, to where, and whom it hit.
+const SHOT_SAYS := 4
+
+
+## The match whose tall blocks are in the log already.
+var _told := 0
+## What is counted for the men at his guns, by the man's number. The same records are in seat.guns.fire, by the post's.
+var _heard := {}
+## 1 once it is known that the game's shots are as he expects them, -1 if they aren't.
+var _shots := 0
+var _ran_ms := 0
+## Whether a shot reached him on another thread, and the match in which the log said so.
+var _elsewhere := false
+var _told_elsewhere := 0
+## The match in which the log said how the game sets its guns.
+var _told_gun := 0
+
 
 func run(seat: Dictionary, now: float) -> bool:
+	if _told != seat.cmd.game.get_instance_id():
+		_told = seat.cmd.game.get_instance_id()
+		_tell_blocks(seat.cmd.game, now)
 	var ground: Variant = seat.cmd.game.trench
 	if ground == null:
 		return true
 	var first: bool = not seat.has("guns")
 	if first:
-		seat.guns = {"bases": {}, "ordered": 0, "built": 0, "dropped": 0, "flags": {}, "next": 0.0, "why": "", "spent": 0.0}
+		seat.guns = {"bases": {}, "ordered": 0, "built": 0, "dropped": 0, "flags": {}, "next": 0.0, "why": "", "spent": 0.0,
+			"fire": {}, "sums": {}, "counted": now, "truck": false, "truck_lost": -INF, "truck_next": 0.0, "truck_why": "", "trucks": 0,
+			"truck_at": Vector3.INF, "truck_sent": -INF, "sent": 0}
 	# Nor are those in a saved match new. And his base on rich ground lies behind his front.
 	var old: bool = first or seat.cmd.economy.match_t(seat.team) <= START_S
 	for base: Variant in seat.cmd.net.fobs:
@@ -104,7 +164,14 @@ func run(seat: Dictionary, now: float) -> bool:
 		if not his.sides.is_empty():
 			_order(seat, base, his, plan, now)
 	_at_flags(seat, now)
+	_count_fire(seat, now)
+	_truck(seat, now)
 	return true
+
+
+func give_back(seat: Dictionary) -> void:
+	for his: Dictionary in seat.get("guns", {}).get("fire", {}).values():
+		_listen_no_more(his)
 
 
 func line(seat: Dictionary) -> String:
@@ -123,6 +190,23 @@ func line(seat: Dictionary) -> String:
 			+ [guns.spent, "; ".join(at_flags)]))
 	if guns.get("why", "") != "":
 		said.append("no gun post at a flag now: " + guns.why)
+	for where: String in guns.get("sums", {}):
+		var sum: Dictionary = guns.sums[where]
+		if sum.s > 0.0 or sum.rounds > 0:
+			said.append("his guns at %s: %.0f man-minutes, %d rounds, %d hits, %d men down" % [where, sum.s / 60.0, sum.rounds, sum.hits, sum.down])
+			if sum.empty > 0.0:
+				var there: Array = guns.fire.values().filter(func(his: Dictionary) -> bool: return his.where == where)
+				said[-1] += ", %d of %d empty now, %.0f gun-minutes empty so far" % [
+					there.filter(func(his: Dictionary) -> bool: return his.empty).size(), there.size(), sum.empty / 60.0]
+				if where == "flags":
+					said[-1] += ", %.0f of them where supply reaches" % (sum.empty_supplied / 60.0)
+			if where == "flags" and sum.s > 0.0:
+				var manned: Array = guns.fire.values().filter(func(his: Dictionary) -> bool: return his.where == where and his.man != null)
+				said.append("supply reaches %d of %d manned guns at flags now, %.0f of the man-minutes so far" % [
+					manned.filter(func(his: Dictionary) -> bool: return his.supplied).size(), manned.size(), sum.supplied / 60.0])
+	if guns.get("sent", 0) > 0 or guns.get("truck_why", "") != "":
+		said.append("ammunition trucks for them: %d ordered, %d times sent to a gun%s" % [guns.trucks, guns.sent,
+			"" if guns.truck_why == "" else ", none the last time: " + guns.truck_why])
 	return ", ".join(said)
 
 
@@ -138,13 +222,18 @@ func _order(seat: Dictionary, base: Variant, his: Dictionary, plan: Dictionary, 
 		return
 	var ordered := 0
 	var refused := false
+	var blind := false
+	var said := PackedStringArray()
 	for side: float in his.sides.duplicate():
 		if plan.guns >= settings.nests:
 			his.sides.clear()
 			break
 		if cmd.net.balance(seat.team) < price + settings.reserve:
 			break
-		var cell: Variant = _spot(works, ground, base, ahead, side)
+		var places := _places(seat, base, ahead, side)
+		var place := _first(places)
+		blind = blind or (place.is_empty() and not places.is_empty())
+		var cell: Variant = place.get("cell")
 		if cell == null or not cmd.net.spend(seat.team, price):
 			refused = true
 			continue
@@ -159,23 +248,87 @@ func _order(seat: Dictionary, base: Variant, his: Dictionary, plan: Dictionary, 
 		his.cells.append(cell)
 		his.sides.erase(side)
 		ordered += 1
+		said.append("at (%.0f, %.0f), %s" % [place.at.x, place.at.z, _seen(place, places)])
 	seat.guns.ordered += ordered
 	if refused:
 		his.tries -= 1
 		if his.tries <= 0:
 			his.sides.clear()
 	if ordered > 0 or (refused and his.tries <= 0):
-		print("[fubarfor] %d:%02d side %d: %d gun posts ordered at his new base at (%.0f, %.0f)%s" % [int(now) / 60,
+		print("[fubarfor] %d:%02d side %d: %d gun posts ordered at his new base at (%.0f, %.0f)%s%s" % [int(now) / 60,
 			int(now) % 60, seat.team, ordered, base.global_position.x, base.global_position.z,
-			", the game refused the rest" if refused else ""])
+			"" if said.is_empty() else ": " + "; ".join(said),
+			"" if not refused else ", no place with a view for the rest" if blind else ", the game refused the rest"])
 
 
-func _spot(works: Variant, ground: Variant, base: Variant, ahead: Vector3, side: float) -> Variant:
+## Where the game allows a post on that side, the best angle first: {"cell", "at", "view"} each.
+func _places(seat: Dictionary, base: Variant, ahead: Vector3, side: float) -> Array:
+	var works: Variant = seat.cmd.engineer
+	var ground: Variant = seat.cmd.game.trench
+	var out := []
 	for angle: float in ANGLES:
 		var cell: Variant = ground.cell_of(base.global_position + ahead.rotated(Vector3.UP, side * angle))
-		if works._can_job(cell, ground.JOB_HMG) and works._keep_clear(base, null, ground.centre_of(cell)):
-			return cell
-	return null
+		var at: Vector3 = ground.centre_of(cell)
+		if works._can_job(cell, ground.JOB_HMG) and works._keep_clear(base, null, at):
+			out.append({"cell": cell, "at": at, "view": _view(seat, at, ahead)})
+	return out
+
+
+## The first of them that sees enough, or {}.
+func _first(places: Array) -> Dictionary:
+	for place: Dictionary in places:
+		if place.view >= least_view:
+			return place
+	return {}
+
+
+## For the log.
+func _seen(place: Dictionary, places: Array) -> String:
+	var others: Array = places.filter(func(other: Dictionary) -> bool: return other.cell != place.cell).map(
+		func(other: Dictionary) -> float: return other.view)
+	return "view %.0f%%, %s" % [100.0 * place.view,
+		"no other place" if others.is_empty() else "the best other place %.0f%%" % (100.0 * others.max())]
+
+
+## How much a gun sees from there toward `ahead`: 1 with nothing in the way, 0 behind a wall. Only houses and walls count, no
+## hills. On a map that can't say, everything is in view.
+static func _view(seat: Dictionary, from: Vector3, ahead: Vector3) -> float:
+	var map: Variant = seat.cmd.game.get("map")
+	if map == null:
+		return 1.0
+	var rates: Script = load(POST_MIND)
+	var whole: float = rates.view(Open.new(), from, ahead)
+	return rates.view(map, from, ahead) / whole if whole > 0.0 else 1.0
+
+
+## For the log, once a match: how many places the roof of each tall block has, and each floor below it. The low ones are
+## behind a parapet or a sill, and the game fills those first. Nobody goes there yet.
+func _tell_blocks(game: Variant, now: float) -> void:
+	var arena: Variant = game.get("arena")
+	var blocks: Variant = null if arena == null else arena.get("blocks")
+	if blocks == null:
+		return
+	for block: Variant in blocks:
+		if not is_instance_valid(block):
+			continue
+		var all := {}
+		var low := {}
+		for slot: Variant in block.slots:
+			var storey: int = block.layout.storey_of_y(slot.position.y)
+			all[storey] = all.get(storey, 0) + 1
+			if slot.kind == load(COVER).Kind.LOW:
+				low[storey] = low.get(storey, 0) + 1
+		var said := PackedStringArray()
+		for storey: int in range(block.storeys, -1, -1):
+			said.append("%s %d (%d low)" % ["roof" if storey == block.storeys else "floor %d" % storey, all.get(storey, 0), low.get(storey, 0)])
+		print("[fubarfor] %d:%02d a tall block at (%.0f, %.0f), places: %s" % [int(now) / 60, int(now) % 60,
+			block.building.centre.x, block.building.centre.z, ", ".join(said)])
+
+
+## A map with nothing on it.
+class Open:
+	func sight_clear(_from: Vector3, _to: Vector3) -> bool:
+		return true
 
 
 ## An order that is gone was built or called off. The game doesn't take a post it called off out of
@@ -205,6 +358,213 @@ func _posts_near(seat: Dictionary, at: Vector3, r: float) -> Array:
 
 static func _off(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+# --- What his guns hit ---
+# For the log only: nothing of his reads it, and a saved match holds none of it.
+
+## Whom his gunners hit, from the moment one mans a gun until he leaves it or falls.
+func _count_fire(seat: Dictionary, now: float) -> void:
+	var fire: Dictionary = seat.guns.fire
+	_ran_ms = Time.get_ticks_msec()
+	if _elsewhere and _told_elsewhere != seat.cmd.game.get_instance_id():
+		_told_elsewhere = seat.cmd.game.get_instance_id()
+		_say(seat, now, "some shots are told on another thread than his turn's, so what his guns hit is counted short")
+	_elsewhere = false
+	for post: Variant in seat.cmd.game.nests:
+		if is_instance_valid(post) and post.team == seat.team and not fire.has(post.get_instance_id()):
+			var place := _place_of(seat, post)
+			if not place.is_empty():
+				fire[post.get_instance_id()] = {"post": post, "where": place[0], "name": place[1], "at": post.global_position, "man": null,
+					"id": 0, "since": now, "rounds": 0, "hits": 0, "down": 0, "empty": false, "was_empty": false, "low": false,
+					"supplied": false, "sum": seat.guns.sums.get_or_add(place[0],
+						{"s": 0.0, "rounds": 0, "hits": 0, "down": 0, "empty": 0.0, "supplied": 0.0, "empty_supplied": 0.0})}
+				if _told_gun != seat.cmd.game.get_instance_id():
+					_told_gun = seat.cmd.game.get_instance_id()
+					_say(seat, now, _set_by_game(post))
+	for id: int in fire.keys():
+		var his: Dictionary = fire[id]
+		var stands: bool = is_instance_valid(his.post) and his.post.team == seat.team
+		var man: Variant = his.post.gunner if stands and his.post.manned() else null
+		var passed: float = now - seat.guns.counted
+		if his.id != 0:
+			his.sum.s += passed
+			his.sum.supplied += passed if his.supplied else 0.0
+		if his.empty:
+			his.sum.empty += passed
+			his.sum.empty_supplied += passed if his.supplied else 0.0
+		his.empty = stands and _empty(his.post, man)
+		his.low = man != null and (his.empty or _last_belt(his.post, man))
+		# A base, an ammunition truck or a troop carrier near it fills a gun by itself.
+		his.supplied = his.where == "flags" and load(AURA).near(seat.cmd.game, seat.team, his.at)
+		if his.empty and not his.was_empty:
+			his.was_empty = true
+			_say(seat, now, "the gun at %s, at (%.0f, %.0f), is out of ammunition for the first time" % [his.name, his.at.x, his.at.z])
+		if (0 if man == null else man.get_instance_id()) != his.id:
+			_listen_no_more(his)
+			if his.rounds > 0:
+				_say(seat, now, "the gun post at %s, at (%.0f, %.0f): %d rounds, %d hits, %d men down in %.0f s, then %s" % [his.name,
+					his.at.x, his.at.z, his.rounds, his.hits, his.down, now - his.since, _why_left(his.man, stands)])
+			his.merge({"man": man, "id": 0, "since": now, "rounds": 0, "hits": 0, "down": 0}, true)
+			if man != null and _knows_shots(man):
+				his.id = man.get_instance_id()
+				_heard[his.id] = his
+				man.fired.connect(_shot)
+		if not stands:
+			fire.erase(id)
+	seat.guns.counted = now
+
+
+## Not a round left, in the gun or beside it. The game keeps them with the man while one sits there. By names it no longer has,
+## no gun is empty: _set_by_game shows a "?" for them.
+static func _empty(post: Variant, man: Variant) -> bool:
+	var left := [post.get("belt"), post.get("belts")] if man == null else [man.get("ammo"), man.get("spare_mags")]
+	return left.all(func(n: Variant) -> bool: return n is int and n <= 0)
+
+
+## No belt left beside the gun. One for which the game has none anyway is never on its last.
+static func _last_belt(post: Variant, man: Variant) -> bool:
+	var belts: Variant = man.get("spare_mags")
+	return belts is int and belts <= 0 and post.has_method("_spare_cap") and post._spare_cap() > 0
+
+
+## An ammunition truck for a gun of his at a flag that runs out of ammunition: the one he has, or a new one. The money comes
+## out of what he saves for vehicles, as for the posts themselves. All that the game asks before it sells one stays as it is,
+## and the truck is his for good, also when that gun is lost before it comes. The game parks none within 70 m of a base.
+func _truck(seat: Dictionary, now: float) -> void:
+	var guns: Dictionary = seat.guns
+	var cmd: Variant = seat.cmd
+	var has: bool = cmd.net.ammo_trucks(seat.team).any(func(v: Variant) -> bool: return _owns(seat, v) and not v.player) \
+		or cmd.net.fobs.any(func(base: Variant) -> bool: return _owns(seat, base) and base.training_ammo_truck())
+	if guns.truck and not has:
+		guns.truck_lost = now
+	guns.truck = has
+	var short: Array = guns.fire.values().filter(func(his: Dictionary) -> bool:
+		return his.where == "flags" and his.low and not his.supplied and cmd._base_distance(seat.team, his.at) > cmd.FORT_FAR)
+	if short.is_empty():
+		return
+	if has:
+		# The game picks another place as soon as a gun has no man, so ask it where the truck is wanted now.
+		var wanted: Variant = cmd._fort.get(seat.team, {}).get("at")
+		if short.any(func(his: Dictionary) -> bool: return his.at == wanted):
+			return
+		if short.any(func(his: Dictionary) -> bool: return his.at == guns.truck_at):
+			_name_place(seat, guns.truck_at)
+		elif now - guns.truck_sent >= STAY_S:
+			_say(seat, now, "his ammunition truck goes to the gun at %s, at (%.0f, %.0f), which has %d rounds and no belt left" % [short[0].name,
+				short[0].at.x, short[0].at.z, short[0].man.ammo])
+			_send_truck(seat, short[0].at, now)
+		return
+	if now < guns.truck_next:
+		return
+	guns.truck_next = now + AGAIN_S
+	var price: float = load(SETTINGS).cost(load(TOOLS).Tool.AMMO_TRUCK)
+	var why := "the last one was lost a short while ago" if now - guns.truck_lost < LOST_S else _must_wait(seat, price, false)
+	if why == "":
+		if cmd._order_ammo_truck(seat.team):
+			guns.trucks += 1
+			guns.truck = true
+			_send_truck(seat, short[0].at, now)
+		else:
+			why = "the game sells him none"
+	# The same reason again is no news: his man gets off an empty gun and on again every few seconds.
+	if why == "" or why != guns.truck_why:
+		_say(seat, now, "the gun at %s, at (%.0f, %.0f), has %d rounds and no belt left, and no supply reaches it: %s" % [short[0].name,
+			short[0].at.x, short[0].at.z, short[0].man.ammo, "an ammunition truck ordered for %.0f" % price if why == "" else "no truck, " + why])
+	guns.truck_why = why
+
+
+func _send_truck(seat: Dictionary, at: Vector3, now: float) -> void:
+	_name_place(seat, at)
+	seat.guns.truck_at = at
+	seat.guns.truck_sent = now
+	seat.guns.sent += 1
+
+
+## The game remembers for which place it has parked its first truck, and keeps to it while a man is at that gun or out
+## for ammunition. After that it strikes this out and picks the farthest place again. A saved match has the entry, so it is
+## just what the game itself writes there.
+func _name_place(seat: Dictionary, at: Vector3) -> void:
+	seat.cmd._fort[seat.team] = {"at": at, "seen": seat.cmd._now()}
+
+
+## What the game has set for its gun posts, as this one has it. The script that sets part of it isn't among those we can
+## read, so each name is asked for, and "?" stands for one the game doesn't have.
+static func _set_by_game(post: Variant) -> String:
+	var arms: Variant = _constants(post.get("script")).get("HEAVY_GUN")
+	var bursts := _constants(arms)
+	return "a gun post as the game sets it: reach %s m, damage %s, %s s between rounds, belts of %s and %s more, bursts of %s with a rest of %s s, used: %s. In this one %s rounds and %s belts" % (
+		_asked(post.get("_cls"), ["sight_range", "damage", "fire_interval", "mag_size", "mags"])
+		+ [bursts.get("BURST", "?"), bursts.get("BREAK", "?")] + _asked(arms, ["rate_on"]) + _asked(post, ["belt", "belts"]))
+
+
+## get() gives null for a name that isn't there, and no error.
+static func _asked(thing: Variant, names: Array) -> Array:
+	return names.map(func(wanted: String) -> String:
+		var value: Variant = thing.get(wanted) if thing is Object else null
+		return "?" if value == null else str(value))
+
+
+static func _constants(script: Variant) -> Dictionary:
+	return script.get_script_constant_map() if script is Script else {}
+
+
+func _listen_no_more(his: Dictionary) -> void:
+	_heard.erase(his.id)
+	if is_instance_valid(his.man) and his.man.fired.is_connected(_shot):
+		his.man.fired.disconnect(_shot)
+
+
+## The game calls this for each round of a man at one of his guns, once the one it hit has taken the damage. Someone who was
+## down before doesn't count: his time down has run since, or this hit has cost him some of it.
+## The game moves its soldiers on several threads and seems to tell of their shots on the main one. Should one come from
+## another, nothing of his may be touched: his turn may be walking through the same books, and that can end the program.
+func _shot(who: Variant = null, _from: Variant = null, _to: Variant = null, hit: Variant = null) -> void:
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		_elsewhere = true
+		return
+	if not is_instance_valid(who) or not _heard.has(who.get_instance_id()):
+		return
+	var his: Dictionary = _heard[who.get_instance_id()]
+	if Time.get_ticks_msec() - _ran_ms > DEAF_MS:
+		_listen_no_more(his)
+		return
+	if not is_instance_valid(his.post) or his.post.gunner != who:
+		return
+	var hurt: bool = is_instance_valid(hit) and "downed_t" in hit and hit.team != who.team and (not hit.downed or hit.downed_t == 0.0)
+	for book: Dictionary in [his, his.sum]:
+		book.rounds += 1
+		book.hits += int(hurt)
+		book.down += int(hurt and hit.downed)
+
+
+## A handler that takes fewer values than the game sends would be a script error at every shot.
+func _knows_shots(man: Variant) -> bool:
+	if _shots == 0:
+		_shots = -1
+		for one: Dictionary in man.get_signal_list():
+			if one.name == "fired" and one.args.size() <= SHOT_SAYS:
+				_shots = 1
+		if _shots < 0:
+			print("[fubarfor] the game tells of its shots in another way now, so what his guns hit isn't counted")
+	return _shots > 0
+
+
+static func _why_left(man: Variant, stands: bool) -> String:
+	if not stands:
+		return "the post was gone"
+	return "its man left" if is_instance_valid(man) and not man.dead and not man.downed else "its man fell"
+
+
+## ["flags" or "bases", its name for the log] of one of his posts, or [] if it isn't his.
+func _place_of(seat: Dictionary, post: Variant) -> Array:
+	for his: Dictionary in seat.guns.flags.values():
+		if his.posts.any(func(at: Vector3) -> bool: return _off(at, post.global_position) <= 1.0):
+			return ["flags", "flag " + his.letter]
+	for base: Variant in seat.cmd.net.fobs:
+		if _owns(seat, base) and _off(base.global_position, post.global_position) <= BASE_M:
+			return ["bases", "his base at (%.0f, %.0f)" % [base.global_position.x, base.global_position.z]]
+	return []
 
 
 # --- The flags in front ---
@@ -252,7 +612,7 @@ func _next_at_flags(seat: Dictionary, front: Array, now: float) -> void:
 	var open: Array = front.filter(func(flag: Variant) -> bool:
 		var his: Dictionary = guns.flags[flag.index]
 		return his.tries > 0 and his.posts.size() < FLAG_POSTS and _posts_near(seat, flag.at, FLAG_NEAR).size() < FLAG_POSTS)
-	guns.why = "" if open.is_empty() else _must_wait(seat, _price(seat.cmd))
+	guns.why = "" if open.is_empty() else _must_wait(seat, _price(seat.cmd), false)
 	if guns.why != "":
 		return
 	for flag: Variant in open:
@@ -320,22 +680,25 @@ func _note_posts(seat: Dictionary, his: Dictionary, flag: Variant, now: float) -
 	his.was = "%d standing, %d manned, %d men there" % [stand.size(), manned, _men_near(seat, flag.at)]
 
 
-## Why he pays for nothing of this price at any flag now, or "". fubarfor_works.gd asks as well.
-static func _must_wait(seat: Dictionary, price: float) -> String:
+## Why he pays for nothing of this price at any flag now, or "". fubarfor_works.gd asks as well, and its bunkers wait for all
+## that he saves for. His gun posts there don't: they ask without the savings.
+static func _must_wait(seat: Dictionary, price: float, savings := true) -> String:
 	var cmd: Variant = seat.cmd
 	var team: int = seat.team
 	if not _second_base(seat):
 		return "his second base comes first"
 	var saved: String = cmd.economy.saving.get(team, "")
-	if saved != "" and saved != IN_A_POT:
+	if saved == NEXT_BASE or (savings and saved != "" and saved != IN_A_POT):
 		return "saving for " + saved
-	# BANK holds what he saves for a helicopter or a missile team (fubarfor_air.gd). What he saves for his first
-	# vehicle is in there and in the game's pot for it as well.
-	var bank: float = load(ROSTER)._sheet[seat.key].get(BANK, seat.floor)
-	var pot: float = cmd.economy.shape.held(team)
-	var kept: float = maxf(cmd.effective(team).reserve, bank) + pot + cmd.economy._jar.get(team, {}).get("v", 0.0)
-	if not seat.get("air", {}).get("had_vehicle", true):
-		kept -= clampf(bank - seat.floor, 0.0, pot)
+	var kept: float = maxf(cmd.effective(team).reserve, seat.floor)
+	if savings:
+		# BANK holds what he saves for a helicopter or a missile team (fubarfor_air.gd). What he saves for his first
+		# vehicle is in there and in the game's pot for it as well.
+		var bank: float = load(ROSTER)._sheet[seat.key].get(BANK, seat.floor)
+		var pot: float = cmd.economy.shape.held(team)
+		kept = maxf(kept, bank) + pot + cmd.economy._jar.get(team, {}).get("v", 0.0)
+		if not seat.get("air", {}).get("had_vehicle", true):
+			kept -= clampf(bank - seat.floor, 0.0, pot)
 	if cmd.staking_party(team):
 		kept += cmd.net.fob_price(team)
 	if cmd.net.men(team) >= SQUAD_MEN:
@@ -371,8 +734,12 @@ func _order_at_flag(seat: Dictionary, his: Dictionary, flag: Variant, now: float
 	var price := _price(cmd)
 	var ahead := _to_enemy(seat, his, flag.at)
 	var others := _posts_near(seat, flag.at, FLAG_NEAR)
-	var side := -1.0 if not others.is_empty() and ahead.cross(others[0].global_position - flag.at).y > 0.0 else 1.0
-	var cell: Variant = _flag_spot(cmd.engineer, ground, flag.at, ahead, side)
+	var sides := [1.0, -1.0]
+	if not others.is_empty():
+		sides = [-1.0 if ahead.cross(others[0].global_position - flag.at).y > 0.0 else 1.0]
+	var places := _flag_places(seat, flag.at, ahead, sides)
+	var place := _first(places)
+	var cell: Variant = place.get("cell")
 	if cell != null and cmd.net.spend(seat.team, price):
 		if ground.plan_job(cell, ground.JOB_HMG, seat.team, {"yaw": atan2(ahead.x, ahead.z)}):
 			cmd.war.took(seat.team, "works", price)
@@ -380,25 +747,27 @@ func _order_at_flag(seat: Dictionary, his: Dictionary, flag: Variant, now: float
 			his.dug[cell] = now
 			his.ordered += 1
 			seat.guns.spent += price
-			var at: Vector3 = ground.centre_of(cell)
-			_say(seat, now, "a gun post ordered at flag %s, %.0f m from it at (%.0f, %.0f). Enemies there so far: %.0f man-minutes" % [
-				his.letter, _off(at, flag.at), at.x, at.z, his.enemies / 60.0])
+			_say(seat, now, "a gun post ordered at flag %s, %.0f m from it at (%.0f, %.0f), %s. Enemies there so far: %.0f man-minutes" % [
+				his.letter, _off(place.at, flag.at), place.at.x, place.at.z, _seen(place, places), his.enemies / 60.0])
 			return
 		cmd.net.credit(seat.team, price)
-	_one_less(seat, his, now, "the game refused a gun post at flag " + his.letter)
+	_one_less(seat, his, now, "the game refused a gun post at flag " + his.letter if cell != null or places.is_empty()
+		else "no place with a view for a gun post at flag %s (%d without one)" % [his.letter, places.size()])
 
 
-func _flag_spot(works: Variant, ground: Variant, from: Vector3, ahead: Vector3, side: float) -> Variant:
-	var farther: Variant = null
-	for angle: float in FLAG_ANGLES:
-		var cell: Variant = ground.cell_of(from + ahead.rotated(Vector3.UP, side * angle) * FLAG_M)
-		if not works._can_job(cell, ground.JOB_HMG):
-			continue
-		if _off(ground.centre_of(cell), from) <= REACH:
-			return cell
-		if farther == null:
-			farther = cell
-	return farther
+## Where the game allows one: {"cell", "at", "view"} each. First those his men at the flag dig, of these the first side's,
+## and there the best angle.
+func _flag_places(seat: Dictionary, from: Vector3, ahead: Vector3, sides: Array) -> Array:
+	var ground: Variant = seat.cmd.game.trench
+	var out := []
+	var farther := []
+	for side: float in sides:
+		for angle: float in FLAG_ANGLES:
+			var cell: Variant = ground.cell_of(from + ahead.rotated(Vector3.UP, side * angle) * FLAG_M)
+			if seat.cmd.engineer._can_job(cell, ground.JOB_HMG):
+				var at: Vector3 = ground.centre_of(cell)
+				(out if _off(at, from) <= REACH else farther).append({"cell": cell, "at": at, "view": _view(seat, at, ahead)})
+	return out + farther
 
 
 ## The enemy's bases he knows of, by their number: seen by his men, told to every general at the start, or found by
