@@ -27,7 +27,7 @@ extends Node
 ## It also prints one line a minute for every seat, tagged [fubarfor].
 
 ## The public installer shows this too. Raise it with every version that goes out.
-const VERSION := "0.1.6"
+const VERSION := "0.1.16"
 ## Saved matches have his id, so that keeps the name he had first, and so do the files.
 const ID := "experimental_fubarfor"
 const TITLE := "FUBAR"
@@ -44,6 +44,7 @@ const ARMY_CAP := "res://scripts/logistics/army_cap.gd"
 const NET := "res://scripts/core/net.gd"
 const MATCH_SEATS := "res://scripts/core/match_seats.gd"
 const CONFIG := "res://scripts/core/match_config.gd"
+const MP_SPLIT := "res://scripts/core/mp_split.gd"
 const MENU := "res://scripts/ui/tester_menu.gd"
 const LOBBY_PAGE := "res://scripts/ui/lobby_page.gd"
 const SETTINGS := "res://scripts/core/rts_settings.gd"
@@ -63,10 +64,10 @@ const SOLDIER := "res://scripts/units/soldier_class.gd"
 const PARTS_DIR := "user://mods/fubar/"
 const PARTS: Array[String] = ["fubarfor_strikes", "fubarfor_antiair", "fubarfor_air", "fubarfor_flags",
 	"fubarfor_economy", "fubarfor_sites", "fubarfor_outposts", "fubarfor_trucks", "fubarfor_digging", "fubarfor_attacks",
-	"fubarfor_hunt", "fubarfor_raid", "fubarfor_assault", "fubarfor_onward", "fubarfor_mend", "fubarfor_tanks", "fubarfor_relief", "fubarfor_army", "fubarfor_posts",
+	"fubarfor_hunt", "fubarfor_assault", "fubarfor_onward", "fubarfor_mend", "fubarfor_tanks", "fubarfor_relief", "fubarfor_army", "fubarfor_posts",
 	"fubarfor_mass", "fubarfor_ways",
 	"fubarfor_stuck", "fubarfor_guards", "fubarfor_rescue", "fubarfor_alarm", "fubarfor_guns", "fubarfor_works", "fubarfor_squads",
-	"fubarfor_diggers", "fubarfor_plan", "fubarfor_vehicles", "fubarfor_ambush", "fubarfor_hold"]
+	"fubarfor_diggers", "fubarfor_plan", "fubarfor_vehicles", "fubarfor_hold"]
 const DEPUTY := PARTS_DIR + "fubarfor_deputy.gd"
 ## After so many ms his turn stops, and goes on in the next frame. In one piece it would hold the game up for 15 to
 ## 20 ms every second, and twice that with a second FUBAR in the match. No step is cut in two. Those up to TOGETHER stay
@@ -89,8 +90,9 @@ const LINE_MOST := 400
 
 ## DEM's switches he does without. With a full manpower pool, men_first buys infantry past
 ## every limit and starts no new base. And digger_out sends a digger along with a base party, once and
-## into any danger: fubarfor_economy.gd does that better.
-const SWITCHED_OFF: Array[String] = ["men_first", "digger_out"]
+## into any danger: fubarfor_economy.gd does that better. And base_watch posts squads at quiet bases, seven men on
+## average, who hardly ever saved one (fubarfor_guards.gd).
+const SWITCHED_OFF: Array[String] = ["men_first", "digger_out", "base_watch"]
 ## The game's own fog switch, which only ECHELON has among the bots in the menu. Without it a
 ## general is told where every enemy is.
 const SWITCHED_ON: Array[String] = ["honest"]
@@ -116,6 +118,8 @@ const SPARE_BANK := 900.0
 
 ## The battle of a match you play runs headless, for your own window to join.
 var _battle_process := DisplayServer.get_name() == "headless"
+## Where the game's script for a lobby's battle process is. The tests point it elsewhere.
+var _mp_split := MP_SPLIT
 var _why := ""
 
 var _menu: Node = null
@@ -581,10 +585,11 @@ func _allowed(game: Object) -> bool:
 		if players > 1:
 			_why = "another player is connected"
 			return false
-		# Players connect after the seats are dealt, so count the seats they could have.
+		# Players connect after the seats are dealt, so count the seats they could have. In a match that you play
+		# alone nobody can take one: see _online().
 		var seats: int = maxi(1, game.cfg.side_seats) * people.size()
 		var open: int = maxi(seats, net.session.seat_place.size()) - net.session.seat_bots.size()
-		if open > 1 or people.count(true) != 1:
+		if (open > 1 and _online()) or people.count(true) != 1:
 			_why = "someone else could be playing (%d seats without a bot, people on %d sides)" % [open, people.count(true)]
 			return false
 	else:
@@ -608,6 +613,14 @@ func _allowed(game: Object) -> bool:
 			return false
 	_why = ""
 	return true
+
+
+## Whether this battle process may be a lobby's. A lobby's match runs in a battle process too, and the game tells
+## that process so before the match is built. One that was told nothing belongs to a match you play alone: it
+## listens on this PC only, for its own window. If the game's script for it is gone or says it differently, it may
+## be a lobby's.
+func _online() -> bool:
+	return not ResourceLoader.exists(_mp_split) or load(_mp_split).get(&"child") != false
 
 
 func _take(seat: Dictionary) -> void:
@@ -860,13 +873,11 @@ func _refill_squads(seat: Dictionary, now: float) -> bool:
 	return true
 
 
-## A squad of his own men that is neither fighting nor on a raid, where nobody could follow it all by himself.
+## A squad of his own men that isn't fighting.
 func _may_refill(seat: Dictionary, sq: Variant, now: float) -> bool:
 	if not _owns(seat, sq) or not sq.has_meta(&"made_men") or now < sq.get_meta(&"fubarfor_refill", 0.0):
 		return false
-	var raid: Dictionary = seat.get("raid", {}).get("out", {})
-	return not (sq.player or sq.medical or sq.has_meta(&"recon") or sq.in_contact() or sq.alive().is_empty() \
-		or raid.get("squads", []).has(sq))
+	return not (sq.player or sq.medical or sq.has_meta(&"recon") or sq.in_contact() or sq.alive().is_empty())
 
 
 ## The next man a squad gets back: whose place he takes, his kind, the door he comes from and his price. Nothing if

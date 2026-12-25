@@ -24,6 +24,9 @@ const ARMOUR := "res://scripts/logistics/armour_push.gd"
 const ADAPT := "res://scripts/logistics/general_adapt.gd"
 const ROSTER := "res://scripts/logistics/general_roster.gd"
 const CARDS := "res://scripts/logistics/squad_cards.gd"
+const COMMANDER := "res://scripts/logistics/rts_commander.gd"
+const OPS := "res://scripts/logistics/rts_ops.gd"
+const RETREAT := "res://scripts/ai/tactical_retreat.gd"
 ## Which site he takes. The game picks one itself too, and that part corrects it.
 const SITES := "user://mods/fubar/fubarfor_sites.gd"
 
@@ -109,14 +112,14 @@ var _claims := {}
 
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("economy"):
-		# This late it's a saved match, and his first squad is the game's business. Which bases he started
-		# with is forgotten, so only headquarters count as such.
-		var loaded: bool = seat.cmd.economy.match_t(seat.team) > START_S
+		# This late it's a saved match or a seat he takes over, so which bases he started with isn't known, and
+		# only headquarters count as such. His first squad may be there already.
+		var has_squad: bool = seat.cmd.economy.match_t(seat.team) > START_S and _has_first_squad(seat)
 		seat.economy = {"opened": false, "chosen": false, "said": [], "pair": null, "paired": false,
 			"next_look": 0.0, "start": _headquarters(seat), "why": {}, "next_why": 0.0, "men": "",
 			"known": _ids(_sites(seat)), "rich": "", "next_rich": 0.0,
 			"rear": {"base": _marked_rear(seat), "at": Vector3.INF, "claim": [], "why": "", "look": 0.0, "sent": -INF, "until": INF},
-			"party": {}, "squad": loaded, "factory": false, "next_factory": 0.0}
+			"party": {}, "squad": has_squad, "factory": false, "next_factory": 0.0}
 		print("[fubarfor] side %d: %s" % [seat.team, rich_ground(seat.cmd)])
 	if seat.cmd.economy.match_t(seat.team) <= START_S:
 		seat.economy.start = _bases(seat)
@@ -284,6 +287,8 @@ func _leave_rear(rear: Dictionary) -> void:
 ## and digs the base: in 14 matches that took 17 seconds with a digger there and 85 without. When it
 ## gets nearer, the party isn't given up as stuck. The game has an order like this of its own
 ## (digger_out), but only one for each site, and into any danger. So he has that switched off.
+## The game's limit for the whole walk stays, 252 seconds. In the matches of 23 December it ended six parties. In
+## three cases the next one founded a base, each time sooner than the old one would have been there.
 func _base_party(seat: Dictionary, now: float) -> void:
 	var cmd: Variant = seat.cmd
 	var stake: Dictionary = cmd._stakes.get(seat.team, {})
@@ -299,7 +304,7 @@ func _base_party(seat: Dictionary, now: float) -> void:
 	var left: float = INF if digger == null else _off(digger.global_position, stake.at)
 	if party.is_empty():
 		var diggers: int = load(DIGGERS).own_diggers(cmd, seat.team).size()
-		party = {"at": stake.at, "t": stake.get("t"), "since": now, "contact": 0, "past": 0, "who": [], "digger": 0, "nearest": INF, "sent": -INF,
+		party = {"at": stake.at, "t": stake.get("t"), "since": now, "squad": null, "contact": 0, "past": 0, "who": [], "digger": 0, "nearest": INF, "sent": -INF,
 			"sends": 0, "kept": "", "start": "no digger" if diggers == 0 else "a digger busy elsewhere" if digger == null
 				else "a digger %.0f m away" % left}
 		seat.economy.party = party
@@ -307,6 +312,10 @@ func _base_party(seat: Dictionary, now: float) -> void:
 	var there: bool = is_instance_valid(squad) and not squad.alive().is_empty()
 	party.men = _off(squad.centre(), stake.at) if there else INF
 	if there:
+		if party.squad != squad:
+			if is_instance_valid(party.squad):
+				print(_passed_on(seat, party.squad, squad, stake.at, now))
+			party.squad = squad
 		# A squad with an order to walk stops for any enemy it sees, however far off. The game spares only the
 		# guards it sends to flags from that. 15 of his 20 parties in one match met an enemy, and 5 of those
 		# were called off. The order stays the same until the base is founded, so this holds all the way.
@@ -338,6 +347,26 @@ func _base_party(seat: Dictionary, now: float) -> void:
 	elif why == DANGER and goes:
 		party.sent = now
 		digger.stop()
+
+
+## The game gives out other work before it looks at the party, to the party's squad as well, and then sends
+## another: in 13 of 20 cases one further away. For the log: what the first one does now.
+func _passed_on(seat: Dictionary, was: Variant, squad: Variant, at: Vector3, now: float) -> String:
+	var cmd: Variant = seat.cmd
+	var plan: Dictionary = cmd._plan.get(was.get_instance_id(), {})
+	var does: Array[String] = [load(COMMANDER).Task.find_key(plan.task) if plan.has("task") else "no job"]
+	for ops: Array in cmd.ops._ops.values():
+		for op: Dictionary in ops:
+			if op.squads.has(was):
+				does.append("operation %s" % load(OPS).Kind.find_key(op.kind))
+	for more: Array in [["in an attack", cmd.war.force != null and cmd.war.force.holds_section(was)], ["stuck", cmd.war.stuck_out(was)],
+			["in contact", was.in_contact()], ["falling back", load(RETREAT).retreating(was)]]:
+		if more[1]:
+			does.append(more[0])
+	var who := func(sq: Variant) -> String:
+		return "nobody" if sq.alive().is_empty() else "%d men %.0f m away" % [sq.alive().size(), _off(sq.centre(), at)]
+	return "[fubarfor] %d:%02d side %d: base party to (%.0f, %.0f) is now %s, no longer %s (%s)" % [
+		int(now) / 60, int(now) % 60, seat.team, at.x, at.z, who.call(squad), who.call(was), ", ".join(does)]
 
 
 ## Why his digger doesn't go along now.
@@ -544,6 +573,9 @@ static func defences(cmd: Variant, team: int) -> String:
 ## buys no men in the first 150 seconds until that base goes up, so in three matches he had his
 ## eleven men and no more until 2:20 to 2:55. And as long as he holds no flag, its first would be the
 ## smallest it has: three men with rockets.
+##
+## A player who fights as a soldier hands him the seat 10 to 30 seconds in. He took that for a saved match and
+## left this to the game: on 23 December his side ordered its first squad at 1:25, the other two at 0:18.
 func _first_squad(seat: Dictionary) -> void:
 	var cmd: Variant = seat.cmd
 	var first: Dictionary = seat.economy
@@ -561,6 +593,11 @@ func _first_squad(seat: Dictionary) -> void:
 			print("[fubarfor] side %d: first squad ordered (%s), for %.0f of %.0f" % [seat.team, card,
 				had - cmd.net.balance(seat.team), had])
 			return
+
+
+## The squads he starts with have four men at most, the first he orders has five or nine.
+func _has_first_squad(seat: Dictionary) -> bool:
+	return seat.cmd._my_squads(seat.team).any(func(sq: Variant) -> bool: return sq.alive().size() > LEAVE_WHOLE + 1)
 
 
 ## His first factory costs 340 of the 840 he starts with. He used to order it at 0:25, and in his two

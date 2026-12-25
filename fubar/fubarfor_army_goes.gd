@@ -7,6 +7,7 @@ extends "res://scripts/logistics/rts_army_goes.gd"
 
 const ROSTER := "res://scripts/logistics/general_roster.gd"
 const FORCE := "res://scripts/logistics/rts_force.gd"
+const OPS := "res://scripts/logistics/rts_ops.gd"
 const ODDS := "res://scripts/logistics/rts_estimator.gd"
 const SETTINGS := "res://scripts/core/rts_settings.gd"
 const MASS := "user://mods/fubar/fubarfor_mass.gd"
@@ -19,11 +20,11 @@ const ID := "experimental_fubarfor"
 const LEAST := 15
 ## With fewer than this it goes as one body. Groups of five take nothing.
 const SPLIT := 25
+## One that wants this many men doesn't turn round while it gathers, and none of the army's does. It's the game's
+## own limit for a main attack.
+const MAIN := 16
 ## If it hasn't set off by then, the game's usual check decides how it ends.
 const LONGEST_S := 190.0
-## How long the game's last attack, "everything goes", is put off each time. The game asks every few
-## seconds.
-const PUT_OFF_S := 10.0
 ## An attack is near its target from here on, as in fubarfor_ways.gd.
 const NEAR := 250.0
 ## fubarfor_mass.gd says every second who waits. If it hasn't for this long, it has failed, and nobody
@@ -42,15 +43,74 @@ static func on_for(cmd, team: int) -> bool:
 
 
 ## The game sizes the army's attack by all men that aren't at a flag, porters and missile teams
-## included. He goes by the squads that can come.
+## included. He goes by the squads that can come. First of all, fubarfor_posts.gd takes those out that his flags in
+## front need: from here to the end of the round, the game chooses among the others for everything.
 func step(force, team: int, p, groups: Array, free: Array, forming: Dictionary) -> Dictionary:
 	if force == null or not on_for(force.cmd, team):
 		return {}
+	var seat: Dictionary = seats.get(force._k(team), {})
+	var keep: Variant = seat.get("posts", {}).get("keep")
+	if keep is Callable and keep.is_valid():
+		keep.call(seat, free)
 	var to: Vector3 = forming.get("assembly", Vector3.INF)
 	_free_squads = free.filter(func(sq: Variant) -> bool: return _can_come(force, p, sq, to))
 	_army(force, team).can_come = _count_men(_free_squads + forming.get("secs", []))
-	_put_off_everything(force, team, groups)
-	return super(force, team, p, groups, free, forming)
+	_count_answers(force, team, forming)
+	# The mark from flush(), also one that a saved match brings along.
+	for g: Dictionary in groups:
+		g.erase("close")
+	var opened: Dictionary = super(force, team, p, groups, free, forming)
+	if opened.is_empty() and forming.is_empty() and _army(force, team).can_come >= LEAST and _is_a_look_in_the_way(force, groups):
+		opened = force._choose(team, p, groups)
+		if not opened.is_empty():
+			_army(force, team).beside += 1
+			force._event(team, "F%d forms although a look holds a place: %d men could come" % [
+				opened.id, _army(force, team).can_come])
+	return opened
+
+
+## The game lets a side have two attacks out at a time, and counts a look at the enemy as one. In the match of 24
+## December, 15:20, nine men at a base and a look of nine held both places for four and a half minutes, while up to 34
+## men could have come. So with enough men for the army, only two that are no looks keep him from planning another.
+func _is_a_look_in_the_way(force, groups: Array) -> bool:
+	var kinds: Script = load(FORCE)
+	var looks: int = groups.filter(func(g: Dictionary) -> bool:
+		return g.phase != kinds.Phase.FORM and g.plan == kinds.Plan.PROBE).size()
+	return force._out(groups) >= force._max_out() and force._out(groups) - looks < force._max_out()
+
+
+## When a base of his was hit or a raider is on his road, the game picks a squad or two against it. Then it
+## sends the attack that is gathering in their place, all of it, and afterwards that attack is over. In eight
+## matches 42 of his 152 large ones ended like that, with up to 72 men, and in 23 of them ten to one or better.
+##
+## The game's last attack, "everything goes", has a mark against that. With it an attack turns round only while a
+## base is being taken, or when the enemies in front of one have a third of its strength. Otherwise the squad or two
+## go. So his large ones have the mark too, from the end of one round of the game's to the start of the next. In
+## between the game looks at it for this alone, and step() takes it off again: one that is on its way would go by
+## the rules of that last attack.
+##
+## The first mark would also bring that last attack on, and then the game breaks off all his others. So there is none
+## unless it is off in his turns, as fubarfor_army.gd has it.
+func flush(force, team: int, keep: Array) -> void:
+	super(force, team, keep)
+	if force == null or not on_for(force.cmd, team) or load(SETTINGS).i().ai_close > 0.0:
+		return
+	for g: Dictionary in keep:
+		if g.phase == load(FORCE).Phase.FORM and (g.men_want >= MAIN or g.get("push", "") != ""):
+			g.close = true
+
+
+## Whom the game has just sent in its place, a moment ago in this same round.
+func _count_answers(force, team: int, forming: Dictionary) -> void:
+	if not forming.get("close", false):
+		return
+	var kinds: Dictionary = load(OPS).Kind
+	var ops: Variant = force.cmd.ops
+	for op: Dictionary in ops._ops.get(ops._k(team), []):
+		if op.kind in [kinds.COUNTER, kinds.HUNT] and ops._now() - op.started < 0.1:
+			_army(force, team).stayed += 1
+			force._event(team, "F%d goes on gathering, %d of %d men so far. In its place: %s" % [
+				forming.id, force._men(forming), forming.men_want, op.note])
 
 
 ## The game's own checks for a squad that is to join. An enemy far off is none of them here: the
@@ -59,21 +119,6 @@ func _can_come(force, p, sq: Variant, to: Vector3) -> bool:
 	return is_instance_valid(sq) and sq.alive().size() >= load(FORCE).SECTION_MIN_MEN \
 		and sq.ammo_state() >= p.attack_ammo and not force.war.stuck_out(sq) \
 		and not force.war._held_by_contact(sq, sq.centre() if to == Vector3.INF else to)
-
-
-## He has none of these: the army's attack is there for that. While "everything goes" lasts, the game
-## ends his other attacks and plans none, and most of the time its men never gather. In the logs of 14
-## matches it came 120 times, for all generals together. It broke off 124 attacks for that, set off 24
-## times and took something twice. One that a saved match brings along goes on as an ordinary attack.
-func _put_off_everything(force, team: int, groups: Array) -> void:
-	var closer: Variant = force.cmd.brain.closer
-	if closer == null:
-		return
-	var state: Dictionary = closer._state(force._k(team), team)
-	state.on = false
-	state.cool = maxf(state.cool, force.cmd._now() + PUT_OFF_S)
-	for g: Dictionary in groups:
-		g.erase("close")
 
 
 ## The game would make every attack the army's, three men on their way to an empty flag included.
@@ -297,4 +342,4 @@ func _count_men(squads: Array) -> int:
 
 
 func _army(force, team: int) -> Dictionary:
-	return seats.get(force._k(team), {}).get("army", {"went": [], "in_groups": 0, "can_come": 0, "went_on": {}, "as_it_is": 0})
+	return seats.get(force._k(team), {}).get("army", {"went": [], "in_groups": 0, "can_come": 0, "went_on": {}, "as_it_is": 0, "stayed": 0, "beside": 0})

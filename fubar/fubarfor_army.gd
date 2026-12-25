@@ -22,6 +22,7 @@ extends RefCounted
 
 ## Built on a script of the game's, so it is only loaded in a match, when the game has that already.
 const GOES := "user://mods/fubar/fubarfor_army_goes.gd"
+const ROSTER := "res://scripts/logistics/general_roster.gd"
 ## Where the game looks for the object.
 const PLACE := &"rts_army_goes"
 ## His goes in once he has played this long. To load a save, the game first makes the match anew and
@@ -36,7 +37,7 @@ var _goes: Script = null
 
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("army"):
-		seat.army = {"since": now, "went": [], "in_groups": 0, "can_come": 0, "went_on": {}, "as_it_is": 0}
+		seat.army = {"since": now, "went": [], "in_groups": 0, "can_come": 0, "went_on": {}, "as_it_is": 0, "stayed": 0, "beside": 0}
 	if _goes == null:
 		_goes = load(GOES)
 	if now < seat.army.since + SETTLED_S:
@@ -47,6 +48,10 @@ func run(seat: Dictionary, now: float) -> bool:
 	var goes: Object = _object_for(seat.cmd.brain)
 	goes.seats[seat.cmd.war.force._k(seat.team)] = seat
 	seat.cmd.brain.set_meta(PLACE, goes)
+	# The army's attack takes the place of the game's last one, "everything goes". While that lasts, the game ends his
+	# other attacks and plans none, and most of the time its men never gather. In the logs of 14 matches it came 120
+	# times, for all generals together. It broke off 124 attacks for that, set off 24 times and took something twice.
+	load(ROSTER)._sheet[seat.key].ai_close = 0.0
 	return true
 
 
@@ -75,4 +80,5 @@ func line(seat: Dictionary) -> String:
 		went = "%d (men in each: %s), %d of them in groups" % [
 			his.went.size(), " ".join(his.went.map(func(men: int) -> String: return str(men))), his.in_groups]
 	return ("attacks of the whole army: %s, %d men could come now, %d attacks went on past enemies on their way"
-		+ ", %d set off without having gathered") % [went, his.can_come, his.went_on.size(), his.as_it_is]
+		+ ", %d set off without having gathered, %d formed although a look held a place, kept gathering while others answered: %d") % [
+			went, his.can_come, his.went_on.size(), his.as_it_is, his.beside, his.stayed]

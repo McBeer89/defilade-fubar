@@ -216,7 +216,7 @@ func _men_of(seat: Dictionary, sq: Variant) -> Array:
 
 
 ## Not a squad of the player's, one that falls back, or one that is out for something else: a raid, a base to
-## found, an ambush. Nor one whose men get their places from the game, each man his own: at a flag every 2.5 s,
+## found. Nor one whose men get their places from the game, each man his own: at a flag every 2.5 s,
 ## beside a road and in a trench every 3 s. It doesn't ask whether a man has other orders, so he would run to
 ## and fro. And a flag's guard whose middle is too far off, hunters included, loses the flag as its job.
 func _may_go(seat: Dictionary, sq: Variant) -> bool:

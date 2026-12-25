@@ -37,6 +37,8 @@ const DIGGERS := "res://scripts/logistics/rts_digger.gd"
 const ARMY_CAP := "res://scripts/logistics/army_cap.gd"
 const ADAPT := "res://scripts/logistics/general_adapt.gd"
 const ESTIMATOR := "res://scripts/logistics/rts_estimator.gd"
+const FRONT_PLAN := "res://scripts/logistics/rts_front_plan.gd"
+const SITES := "user://mods/fubar/fubarfor_sites.gd"
 
 ## The supply he never spends, and the match second he wants his helipad by.
 const BANK := "ai_bank_floor"
@@ -112,6 +114,10 @@ const SHUT_S := 60.0
 const SECOND_PAYS := 2
 ## The longest he saves for one helicopter, in case something keeps him from ever buying it.
 const TURN_S := 1200.0
+## With a helipad there or going up, and half the price saved, he gets this much more. On 23 December the 20
+## minutes were over when his helipad had stood for 18 seconds and he was 128 of 1,459 short. The money went
+## elsewhere at once, and his helicopter came more than four minutes later.
+const PAD_S := 300.0
 ## After this long, the log says what he still waits for.
 const LONG_S := 300.0
 ## How far from the middle of the base or helipad a team stands, in metres, and how far a team's
@@ -637,8 +643,7 @@ func _urgent_first(seat: Dictionary) -> bool:
 	# The game's order: his second base, for which it saves from three times as far off, then the
 	# next building (a factory, a helipad), then more bases and trucks.
 	var second := _bases(seat) < 2
-	if economy._ground(seat.team, cmd.intel(seat.team), his, seat.floor if second else _spoken_for(seat),
-			income, 3.0 if second else 1.0).begins_with("save:"):
+	if _next_base(seat, his, seat.floor if second else _spoken_for(seat), income, 3.0 if second else 1.0):
 		return true
 	economy._lorries(seat.team, _kept_back(seat), income)
 	# While he holds or saves for an early helicopter, the game doesn't get as far as its rule for diggers
@@ -647,6 +652,30 @@ func _urgent_first(seat: Dictionary) -> bool:
 	var diggers: Script = load(DIGGERS)
 	if (seat.air.holding or seat.air.early != "") and not seat.air.due and diggers.owned(cmd.game, cmd.net, seat.team) == 0:
 		diggers.answer(cmd, seat.team, _kept_back(seat), economy.match_t(seat.team))
+	return false
+
+
+## The game's rule for the next base. True: he saves for one. The rule ends with a search over the whole map, and in
+## matches that took up to 335 ms in one frame. So he searches himself, which is quicker. With more put aside than there
+## is, the rule stops short of its search, and says "save:" when nothing but a site is missing.
+func _next_base(seat: Dictionary, his: Variant, kept: float, income: float, horizon: float) -> bool:
+	var cmd: Variant = seat.cmd
+	var bank: float = cmd.net.balance(seat.team)
+	var short: bool = bank < cmd.net.fob_price(seat.team) + kept
+	var said: String = cmd.economy._ground(seat.team, cmd.intel(seat.team), his, kept if short else bank + 1.0, income,
+		horizon if short else INF)
+	if short:
+		return said.begins_with("save:")
+	var sites: Script = load(SITES)
+	if said == "" or sites.too_soon(seat):
+		return false
+	var site: Dictionary = sites.pick(seat)
+	if site.has("at"):
+		cmd._start_base(seat.team, site.at)
+		return false
+	# As the game does when it finds none.
+	cmd._expand_blocked[seat.team] = cmd._now()
+	load(FRONT_PLAN).note_refused(cmd, seat.team)
 	return false
 
 
@@ -675,9 +704,7 @@ func _helicopter_turn(seat: Dictionary, now: float) -> bool:
 	if not turn:
 		air.since = now
 		air.refused_s = 0.0
-	# What he has saved for a second one that hasn't earned its place goes to his next vehicle.
-	elif now - air.since > TURN_S or air.refused_s > HOLD_S \
-			or (not _pays(seat) and air.pot >= cmd._unit_cost(helipad, _aircraft(seat), seat.team)):
+	elif _gives_up(seat, now, pads > 0 or cmd._staking(seat.team, helipad)):
 		air.after = vehicles_bought + 1
 		air.early_after = vehicles_bought + 1
 		air.early = ""
@@ -689,6 +716,15 @@ func _helicopter_turn(seat: Dictionary, now: float) -> bool:
 			air.early if air.early != "" else saved_before,
 			cmd.net.fobs_owned(seat.team), cmd.net.balance(seat.team), ": " + air.why if air.why != "" else ""])
 	return turn
+
+
+## Whether he has saved for a helicopter for long enough. What he has saved for a second one that hasn't earned
+## its place goes to his next vehicle.
+func _gives_up(seat: Dictionary, now: float, has_pad: bool) -> bool:
+	var air: Dictionary = seat.air
+	var price: float = seat.cmd._unit_cost(load(FACILITY).Kind.HELIPAD, _aircraft(seat), seat.team)
+	var most: float = TURN_S + (PAD_S if has_pad and 2.0 * air.pot >= price else 0.0)
+	return now - air.since > most or air.refused_s > HOLD_S or (not _pays(seat) and air.pot >= price)
 
 
 ## Beside an ally, what he gives back to the game's pot is only a number there, and his men may spend it.

@@ -13,7 +13,16 @@ extends RefCounted
 ## The game goes by its note.
 ##
 ## There may be other reasons. So this also prints a line for a squad that stands still on its way for
-## half a minute, with no enemy in sight.
+## half a minute, with no enemy in sight. In 53 of 94 such cases on 23 December nobody was within 40 m of the
+## squad's middle, so the line says where its men are.
+##
+## And it sends an attack home that gets nowhere, because the game lets him have two out at a time and never ends one
+## that is on its way. On 23 December five men kept one of the two places for 18 minutes and never came nearer than
+## 700 m to their target. On 24 December eight men of an attack walked on alone, 300 m ahead, while the other twelve
+## stood for six minutes. So it goes by where most of the men are.
+
+const FORCE := "res://scripts/logistics/rts_force.gd"
+const MASS := "user://mods/fubar/fubarfor_mass.gd"
 
 ## How far off it looks for other ground, each time all round. An attack has gathered when its men are
 ## within 45 m of the place, and the game's own places lie up to 20 m from that.
@@ -24,33 +33,86 @@ const ALL_ROUND := 8
 const STILL := 5.0
 const STILL_S := 30.0
 const TO_GO := 60.0
+## An attack that never had more men than SMALL goes home when it set off this long ago and nobody of it is
+## within AT_TARGET of its target. In eight matches 17 such attacks took longer than that, one of them took
+## something, and together they held a place for an hour after it.
+const SMALL := 7
+const SMALL_S := 360.0
+const AT_TARGET := 150.0
+## One of any size goes home when half its men are further off than AT_TARGET and haven't come NEARER metres closer for
+## NEARER_S. A look or a small one gets no more than LESSER_S, unless it has walked WENT metres since, for example a
+## long way round. The game may call it an attack already: as long as none of its squads is near the target, it is
+## still on its way. In all recorded matches that was true of about 20 of his 123 attacks, most of which stood because
+## of an enemy far off. They held a place for 73 of 551 minutes after it, and none came within 60 m of its target later.
+const NEARER := 30.0
+const NEARER_S := 240.0
+const LESSER_S := 90.0
+const WENT := 90.0
 
 
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("stuck"):
-		seat.stuck = {"instead": {}, "moved": 0, "still": {}, "stood": 0}
+		seat.stuck = {"instead": {}, "moved": 0, "still": {}, "stood": 0, "out": {}, "home": 0}
 	var war: Variant = seat.cmd.war
+	var kinds: Script = load(FORCE)
 	var still := {}
+	var out := {}
+	var nowhere: Array[Dictionary] = []
 	for g: Dictionary in war.force._groups.get(war.force._k(seat.team), []):
+		# How far each man's squad has to go.
+		var ways: Array[float] = []
+		var here := Vector3.ZERO
 		for sq: Variant in g.secs:
 			if not is_instance_valid(sq) or sq.alive().is_empty():
 				continue
+			for man: Variant in sq.alive():
+				ways.append(_apart(sq.centre(), g.target.at))
+				here += sq.centre()
 			var id: int = sq.get_instance_id()
 			# The game keeps the places on the way in the attack, and those round an undefended target here.
 			for places: Dictionary in [g.posts, war._posts.get(seat.team, {})]:
 				if places.has(id):
 					places[id].at = _instead(seat, g, sq, places[id].at, now)
 			still[id] = _watch(seat, g, sq, now)
+		if g.phase == kinds.Phase.FORM:
+			continue
+		ways.sort()
+		var men := ways.size()
+		here /= maxi(men, 1)
+		var first: float = ways[0] if men > 0 else INF
+		var left: float = ways[(men - 1) / 2] if men > 0 else INF
+		var his: Dictionary = seat.stuck.out.get(g.id, {"since": now, "men": 0, "to": g.target.at, "left": left, "came": now, "from": here})
+		his.men = maxi(his.men, men)
+		var on_way: bool = g.phase == kinds.Phase.MOVE or (g.phase == kinds.Phase.ATTACK and first > AT_TARGET)
+		if not on_way or his.to != g.target.at or left <= his.left - NEARER:
+			his.merge({"to": g.target.at, "left": left, "came": now, "from": here}, true)
+		out[g.id] = his
+		var on_foot: bool = g.get("hulls", []).is_empty()
+		var is_small: bool = his.men <= SMALL and on_foot
+		# Those who ride or fly may wait for that first.
+		var is_lesser: bool = (is_small or (g.plan == kinds.Plan.PROBE and on_foot)) \
+			and g.plan != kinds.Plan.AIRBORNE and not g.has("mounted") and _apart(here, his.from) < WENT
+		var stands: bool = now - his.came >= (LESSER_S if is_lesser else NEARER_S) and left > AT_TARGET
+		# One with an "op" is part of a larger attack.
+		if (stands or (is_small and now - his.since >= SMALL_S and first > AT_TARGET)) and g.get("op", 0) == 0:
+			nowhere.append(g)
+			print("[fubarfor] %d:%02d side %d: F%d goes home, %d men who set off %d s ago, %s from %s, no nearer for %d s" % [
+				int(now) / 60, int(now) % 60, seat.team, g.id, men, now - his.since,
+				"%.0f m" % left if left < INF else "nowhere", _name(g.target.at), now - his.came])
 	seat.stuck.still = still
+	seat.stuck.out = out
+	seat.stuck.home += nowhere.size()
+	for g: Dictionary in nowhere:
+		load(MASS).end(seat, g, "pulled back: it got nowhere")
 	return true
 
 
 func line(seat: Dictionary) -> String:
 	var his: Dictionary = seat.get("stuck", {})
-	if his.get("moved", 0) + his.get("stood", 0) == 0:
+	if his.get("moved", 0) + his.get("stood", 0) + his.get("home", 0) == 0:
 		return ""
-	return "places in his attacks that nobody could walk to: %d, squads that stood still on their way: %d" % [
-		his.moved, his.stood]
+	return "places in his attacks that nobody could walk to: %d, squads that stood still on their way: %d, attacks sent home that got nowhere: %d" % [
+		his.moved, his.stood, his.home]
 
 
 ## Where to send the squad when the game wants it there. It asks once for each place.
@@ -89,17 +151,35 @@ static func ground(map: Variant, at: Vector3) -> int:
 	return map._comp_of(map._coarse_id(cell)) if cell.x >= 0 else -1
 
 
-## Returns where the squad stands, since when, and whether that is in the log.
+## Returns where the squad stands, since when, whether that is in the log, and where its men were at first.
 func _watch(seat: Dictionary, g: Dictionary, sq: Variant, now: float) -> Array:
 	var at: Vector3 = sq.centre()
-	var was: Array = seat.stuck.still.get(sq.get_instance_id(), [at, now, false])
+	var was: Array = seat.stuck.still.get(sq.get_instance_id(), [at, now, false, _places(sq)])
 	if sq.in_contact() or _apart(at, was[0]) >= STILL or _apart(at, sq.cmd_at) < TO_GO:
-		return [at, now, false]
+		return [at, now, false, _places(sq)]
 	if not was[2] and now - was[1] >= STILL_S:
 		was[2] = true
 		seat.stuck.stood += 1
-		_say(seat, g, now, "stands still at %s, on its way to %s" % [_name(at), _name(sq.cmd_at)])
+		_say(seat, g, now, "stands still at %s, on its way to %s: %s" % [_name(at), _name(sq.cmd_at), _how(sq, at, was[3])])
 	return was
+
+
+func _places(sq: Variant) -> Dictionary:
+	var out := {}
+	for man: Variant in sq.alive():
+		out[man.get_instance_id()] = man.body.global_position
+	return out
+
+
+## How its men stand round its middle, and how many of them have gone anywhere since they were at these places.
+func _how(sq: Variant, middle: Vector3, before: Dictionary) -> String:
+	var places := _places(sq)
+	var by_distance: Array = places.values()
+	by_distance.sort_custom(func(a: Vector3, b: Vector3) -> bool: return _apart(a, middle) < _apart(b, middle))
+	var walked: Array = places.keys().filter(func(id: int) -> bool:
+		return _apart(places[id], before.get(id, places[id])) >= STILL)
+	return "%d men, %.0f to %.0f m from there, the farthest at %s, %d of them walked" % [places.size(),
+		_apart(by_distance[0], middle), _apart(by_distance[-1], middle), _name(by_distance[-1]), walked.size()]
 
 
 func _say(seat: Dictionary, g: Dictionary, now: float, what: String) -> void:

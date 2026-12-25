@@ -58,9 +58,11 @@ const TRIES := 24
 const SPOT_M := 18.0
 const MOST_STEPS := 54
 const EDGE_M := 12.0
+## Round so many of the best he looks more closely, and with fewer than this to choose from at every spot.
+const LOOK_ROUND := 8
+const FEW := 16
 ## How long he waits after a search before the next one, and if it found nothing for a site he should
-## leave. In the match of 22 December his turns took 4 to 6 ms, and 54 to 73 in the seconds in which he
-## planned a base. That's most likely the game's search over the whole map, and his is as long.
+## leave.
 const PICK_S := 10.0
 const NONE_S := 30.0
 ## Men whose site is gone go on to one within this distance of them. To one farther off the game
@@ -135,28 +137,32 @@ func line(seat: Dictionary) -> String:
 
 ## The best site for his next base, or an empty dictionary. The game's commander says how good a spot is,
 ## as for its own generals. He leaves out what an ally has planned, what he left or lost lately, any spot near
-## an enemy man he knows of, and any his men can't walk to. If that finds nothing, the next search is the game's,
-## and also where he can't search himself. Too soon after a search the answer is nothing.
+## an enemy man he knows of, and any his men can't walk to. If that finds nothing, the next search takes those as
+## well, as the game does. Where he can't search himself, the game does it. Too soon after a search the answer is
+## nothing.
 static func pick(seat: Dictionary) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	var his := _his(seat)
-	if cmd._now() < his.next_pick:
+	if too_soon(seat):
 		return {}
-	if _can_search(cmd) and not his.games_turn:
-		var best := _search(seat, Vector3.INF)
-		his.games_turn = best.is_empty()
+	if _can_search(cmd):
+		var best := _search(seat, Vector3.INF, his.any_spot)
+		his.any_spot = best.is_empty() and not his.any_spot
 		return best
-	his.games_turn = false
 	var began := Time.get_ticks_usec()
 	var site: Dictionary = cmd._best_site(seat.team, cmd.intel(seat.team), cmd.effective(seat.team), true)
 	_took(seat, began)
 	return site
 
 
+static func too_soon(seat: Dictionary) -> bool:
+	return seat.cmd._now() < _his(seat).next_pick
+
+
 static func _his(seat: Dictionary) -> Dictionary:
 	if not seat.has("sites"):
 		seat.sites = {"out": [], "unbuilt": {}, "given_up": 0,
-			"plan": {}, "why": {}, "sent": 0, "next_pick": 0.0, "games_turn": false,
+			"plan": {}, "why": {}, "sent": 0, "next_pick": 0.0, "any_spot": false,
 			"searches": 0, "longest": 0.0, "next_walk": 0.0, "walk": {}}
 	return seat.sites
 
@@ -176,50 +182,63 @@ static func _took(seat: Dictionary, began: int) -> void:
 	his.next_pick = seat.cmd._now() + PICK_S
 
 
-## With `from`, only sites within reach of there count.
-static func _search(seat: Dictionary, from: Vector3) -> Dictionary:
+## With `from`, only sites within reach of there count. With `any_spot` also those that he would rather leave out.
+static func _search(seat: Dictionary, from: Vector3, any_spot := false) -> Dictionary:
 	var began := Time.get_ticks_usec()
-	var site := _first_to_build(seat, _ranked(seat, from)) if _can_search(seat.cmd) else {}
+	var site := _first_to_build(seat, _ranked(seat, from, any_spot), any_spot) if _can_search(seat.cmd) else {}
 	_took(seat, began)
 	return site
 
 
-## A grid of spots over the whole map.
-static func _spots(half: float) -> PackedVector3Array:
-	var width := 2.0 * (half - EDGE_M)
-	var steps := clampi(ceili(width / SPOT_M), 1, MOST_STEPS)
-	var spots := PackedVector3Array()
-	for row in steps + 1:
-		for nth in steps + 1:
-			spots.append(Vector3(row - steps / 2.0, 0.0, nth - steps / 2.0) * width / steps)
-	return spots
-
-
-## Every spot he may use, the best first.
-static func _ranked(seat: Dictionary, from: Vector3) -> Array[Dictionary]:
+## The spots he may use, the best first. They lie in a grid over the whole map, 3,025 of them on a wide one. When he
+## asked the game's commander about each, that took up to 268 ms in one frame, and no unit moved meanwhile. So he
+## begins with every second one of every second row, and then looks round the best of those. In 107 looks in simulated
+## matches he found a site whenever there was one, nine times in ten the best of all, in a quarter of the time.
+static func _ranked(seat: Dictionary, from: Vector3, any_spot: bool) -> Array[Dictionary]:
 	var cmd: Variant = seat.cmd
-	var view := _view(seat)
-	var left_out := _left_out(seat)
+	var width: float = 2.0 * (cmd.game.arena.half - EDGE_M)
+	var steps := clampi(ceili(width / SPOT_M), 1, MOST_STEPS)
+	var view := _view(seat, any_spot)
 	var sites: Array[Dictionary] = []
-	for at in _spots(cmd.game.arena.half):
-		if from != Vector3.INF and _off(from, at) > REACH_M:
-			continue
-		if left_out.any(func(no: Dictionary) -> bool: return _off(no.at, at) < no.within) or not _may_use(seat, at, view):
-			continue
-		sites.append({"at": at, "score": cmd._site_score(seat.team, at, view.enemies, view.home, view.away, view.his,
-			0.0 if view.first else view.apart, view.first, view.line, view.extra)})
-	sites.sort_custom(func(one: Dictionary, other: Dictionary) -> bool: return one.score > other.score)
+	var looked := {}
+	var look := func(row: int, nth: int) -> void:
+		var spot := Vector2i(row, nth)
+		if mini(row, nth) < 0 or maxi(row, nth) > steps or looked.has(spot):
+			return
+		looked[spot] = true
+		var at := Vector3(row - steps / 2.0, 0.0, nth - steps / 2.0) * width / steps
+		if (from == Vector3.INF or _off(from, at) <= REACH_M) and _may_use(seat, at, view):
+			sites.append({"at": at, "spot": spot, "score": cmd._site_score(seat.team, at, view.beside, view.home,
+				view.away, view.his, 0.0 if view.first else view.apart, view.first, view.line, view.extra)})
+	var best_first := func(one: Dictionary, other: Dictionary) -> bool: return one.score > other.score
+	for row in range(0, steps + 1, 2):
+		for nth in range(0, steps + 1, 2):
+			look.call(row, nth)
+	sites.sort_custom(best_first)
+	if sites.size() < FEW:
+		for row in steps + 1:
+			for nth in steps + 1:
+				look.call(row, nth)
+	else:
+		for site: Dictionary in sites.slice(0, LOOK_ROUND):
+			for row in range(site.spot.x - 1, site.spot.x + 2):
+				for nth in range(site.spot.y - 1, site.spot.y + 2):
+					look.call(row, nth)
+	sites.sort_custom(best_first)
 	return sites
 
 
 ## What the game's commander wants to hear with each spot, asked for once. If it has a plan of the front, a base
 ## has to fit into that. If not, it goes by the line between the sides, and by the rim of the ground he holds.
-static func _view(seat: Dictionary) -> Dictionary:
+## It takes something off for enemies beside a spot, `beside`. He uses no spot near one, so then there are none.
+static func _view(seat: Dictionary, any_spot: bool) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	var front: Script = load(FRONT_PLAN)
+	var enemies: Array = cmd.intel(seat.team)
 	var view := {"first": not cmd._owns_base(seat.team), "apart": cmd.net.min_spacing(), "his": cmd.effective(seat.team),
-		"enemies": cmd.intel(seat.team), "home": cmd._gate_of(seat.team), "away": cmd._enemy_ground(seat.team),
-		"extra": cmd._site_pre(seat.team), "line": {}, "ground": {}, "front": front}
+		"enemies": [] if any_spot else enemies, "beside": enemies if any_spot else [],
+		"out": [] if any_spot else _left_out(seat), "home": cmd._gate_of(seat.team),
+		"away": cmd._enemy_ground(seat.team), "extra": cmd._site_pre(seat.team), "line": {}, "ground": {}, "front": front}
 	if view.first:
 		return view
 	view.ground = front.scan(cmd, seat.team)
@@ -241,21 +260,24 @@ static func _left_out(seat: Dictionary) -> Array:
 		return {"at": ally._stakes[seat.team].at, "within": cmd.net.min_spacing()})
 
 
+## The quick questions first, and those that rule out most.
 static func _may_use(seat: Dictionary, at: Vector3, view: Dictionary) -> bool:
 	var cmd: Variant = seat.cmd
-	return cmd._road_ok(at) and cmd._spaced_ok(at, seat.team, view.apart) and view.front.legal(view.ground, at) \
-		and cmd._site_seen_ok(seat.team, at, view.extra) and not cmd._avoided(seat.team, at) \
+	return view.front.legal(view.ground, at) and cmd._site_seen_ok(seat.team, at, view.extra) \
+		and not cmd._avoided(seat.team, at) and cmd._spaced_ok(at, seat.team, view.apart) and cmd._road_ok(at) \
+		and not view.out.any(func(no: Dictionary) -> bool: return _off(no.at, at) < no.within) \
 		and cmd.threat_at(view.enemies, at, FOE_M) <= 0.0
 
 
-## The first of these sites where the game lets him build, and to which his men can walk.
-static func _first_to_build(seat: Dictionary, sites: Array[Dictionary]) -> Dictionary:
+## The first of these sites where the game lets him build, and to which his men can walk. With `any_spot` no way there
+## is asked for, and none may be too poor for the game.
+static func _first_to_build(seat: Dictionary, sites: Array[Dictionary], any_spot: bool) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	var map: Variant = cmd.game.get("map")
 	var stuck: Script = load(STUCK)
-	var here: int = stuck.ground(map, _his_ground(seat, cmd._gate_of(seat.team)))
+	var here: int = -1 if any_spot else stuck.ground(map, _his_ground(seat, cmd._gate_of(seat.team)))
 	var bases := _side_bases(seat).filter(func(base: Variant) -> bool: return _is_his(seat, base)).size()
-	var worst: float = -INF if bases < ANY_UNDER else cmd.effective(seat.team).expand_threshold
+	var worst: float = -INF if bases < ANY_UNDER and not any_spot else cmd.effective(seat.team).expand_threshold
 	var tries := TRIES
 	for site in sites:
 		if tries == 0 or site.score < worst:

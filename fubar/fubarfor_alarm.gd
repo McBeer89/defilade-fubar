@@ -32,7 +32,6 @@ extends RefCounted
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"
 const OPS := "res://scripts/logistics/rts_ops.gd"
-const WATCH := "res://scripts/logistics/exp_base_watch.gd"
 const ESTIMATOR := "res://scripts/logistics/rts_estimator.gd"
 const SOLDIER := "res://scripts/units/soldier_class.gd"
 const SETTINGS := "res://scripts/core/rts_settings.gd"
@@ -63,6 +62,10 @@ const QUIET_R := 200.0
 const QUIET_S := 120.0
 ## The game puts a base's guard into a trench near it, or 60 m in front.
 const GUARD_R := 75.0
+## A flag in front keeps this many men when a squad leaves it. Nobody leaves while he knows of an enemy within QUIET_R.
+const STAY := 2
+## The log names so many reasons why nobody goes, and only counts the rest. The game cuts a long line.
+const REASONS := 6
 ## The alarm ends when no enemy has been known there for CALM_S, or after LONGEST_S, or as much longer
 ## as the way there may be. Then the place has a rest from it.
 const CALM_S := 20.0
@@ -106,12 +109,12 @@ func run(seat: Dictionary, now: float) -> bool:
 		if danger == "":
 			continue
 		alarm.on[id] = {"since": now, "heard": now, "op": null, "armour": danger == "armour",
-			"why": ""}
+			"why": "", "place": places[id]}
 		alarm.rang += 1
 		_send(seat, alarm.on[id], places[id], now)
 		print("[fubarfor] %s side %d: alarm at %s, %s" % [_clock(now), seat.team,
 			places[id].name, {"": "a squad goes", "nobody": "nobody is free",
-			"odds": "the odds are too poor"}[alarm.on[id].why]])
+			"odds": "the odds are too poor"}[alarm.on[id].why]] + _reasons(seat, alarm.on[id], now))
 	_free_men(seat)
 	return true
 
@@ -130,8 +133,8 @@ func line(seat: Dictionary) -> String:
 	return ", ".join(out)
 
 
-## Other parts look at both: no ambush starts during an alarm, and two parts go for the vehicle at a closed
-## road first. The game ends the way of a squad that is out by itself.
+## Other parts look at both: his plan of battle at the alarms, and two go for the vehicle at a closed road first.
+## The game ends the way of a squad that is out by itself.
 func give_back(seat: Dictionary) -> void:
 	if seat.has("alarm"):
 		seat.alarm.on.clear()
@@ -176,15 +179,16 @@ func _left_to_pair(seat: Dictionary, index: int) -> bool:
 	return guard != null and guard.alive().size() in [1, 2]
 
 
-## Where he has just seen soldiers, and vehicles that would attack a base.
-func _known_enemies(seat: Dictionary) -> Dictionary:
+## Where he has just seen soldiers, and vehicles that would attack a base. The game forgets a soldier 26 s after he was
+## seen.
+func _known_enemies(seat: Dictionary, lately := FRESH_S) -> Dictionary:
 	var picture: Variant = seat.cmd._pic(seat.team)
 	var out := {"men": [], "hulls": []}
 	for man: Dictionary in picture.contact_list():
-		if man.age <= FRESH_S:
+		if man.age <= lately:
 			out.men.append(man.pos)
 	for hull: Dictionary in _armour(picture):
-		if picture._now() - hull.when <= FRESH_S:
+		if picture._now() - hull.when <= lately:
 			out.hulls.append(hull.at)
 	return out
 
@@ -239,6 +243,9 @@ func _goes_on(seat: Dictionary, one: Dictionary, place: Dictionary, enemies: Dic
 	if one.op == null:
 		one.armour = one.armour and _near(enemies.men, place.at, RING) < RAID
 		_send(seat, one, place, now)
+		if one.op != null:
+			print("[fubarfor] %s side %d: alarm at %s, a squad goes now, %.0f s after it rang" % [_clock(now), seat.team,
+				place.name, now - one.since])
 		return true
 	# The game has ended it.
 	if not _running(seat).any(func(op: Dictionary) -> bool: return is_same(op, one.op)):
@@ -264,8 +271,15 @@ func _end(seat: Dictionary, id: int, now: float) -> void:
 	var one: Dictionary = seat.alarm.on[id]
 	if one.op != null:
 		one.op.since = seat.cmd.ops._now() - 1000.0
+	else:
+		print("[fubarfor] %s side %d: alarm at %s is over after %.0f s, nobody went" % [_clock(now), seat.team,
+			one.place.name, now - one.since] + _reasons(seat, one, now))
 	seat.alarm.rest[id] = now + REST_S
 	seat.alarm.on.erase(id)
+
+
+func _reasons(seat: Dictionary, one: Dictionary, now: float) -> String:
+	return ". " + _who_is_near(seat, one.place, one.armour, now) if one.why == "nobody" else ""
 
 
 ## Sends a squad or two, or notes in one.why what stops him: "nobody" is free, or the "odds". The log
@@ -339,62 +353,138 @@ func _can_win(seat: Dictionary, squads: Array, place: Dictionary) -> bool:
 	return estimator.ratio(ours, theirs.mix, theirs.fort, theirs.unc) >= load(SETTINGS).i().ai_counter_odds
 
 
-## The nearest squad that waits or digs, or else the nearest guard of a quiet base. It is calm, and
-## not at a flag, in an attack, building a base or answering another alarm. Against vehicles alone,
-## one with a rocket.
+## The nearest squad that waits or digs, or else the nearest guard of a quiet base.
 func _spare_squad(seat: Dictionary, place: Dictionary, armour: bool, now: float, but: Array) -> Variant:
-	var garrison: int = load(COMMANDER).Task.GARRISON
-	var best: Variant = _nearest_squad(seat, place.at, place.far, armour, but, _waits.bind(seat))
-	return best if best != null else _nearest_squad(seat, place.at, FAR, armour, but,
-		func(_sq: Variant, job: Dictionary) -> bool:
-			return job.get("task", -1) == garrison and _may_leave(seat, job.at, now))
-
-
-## Whether the squad waits or digs, and doesn't guard a base.
-func _waits(sq: Variant, job: Dictionary, seat: Dictionary) -> bool:
-	var tasks: Dictionary = load(COMMANDER).Task
-	return job.get("task", -1) in [tasks.SCREEN, tasks.DIG] \
-		and not load(WATCH)._keep.get(seat.team, {}).values().has(sq.get_instance_id())
-
-
-## His squads whose job fits and that nothing else needs: no tunnel, base, flag, attack, fight or
-## carrier. A carrier's squad keeps the job it had before.
-func _free_squads(seat: Dictionary, fits: Callable) -> Array:
-	var cmd: Variant = seat.cmd
-	var war: Variant = cmd.war
-	return war._loose(cmd._my_squads(seat.team)).filter(func(sq: Variant) -> bool:
-		var job: Dictionary = cmd._plan.get(sq.get_instance_id(), {})
-		return fits.call(sq, job) and not job.get("tunnel", false) and not war._pad_crew.values().has(sq) \
-			and not war.is_picket(seat.team, sq) and not war.force.holds_section(sq) \
-			and not cmd.ops.holds_squad(sq) and not sq.in_contact() \
-			and not (cmd.mounted != null and cmd.mounted.held(seat.team).has(sq)))
-
-
-func _nearest_squad(seat: Dictionary, at: Vector3, far: float, armour: bool, but: Array, fits: Callable) -> Variant:
-	var nearest := far
 	var best: Variant = null
-	for sq: Variant in _free_squads(seat, fits):
-		if but.has(sq):
-			continue
-		var men := _bodies(sq).filter(_fights)
-		if men.size() < LEAST or (armour and not men.any(_beats_armour)):
-			continue
-		var off: float = _off(sq.centre(), at)
-		if off < nearest:
-			nearest = off
+	var first := INF
+	for sq: Variant in _in_reach(seat, place):
+		# Every guard comes after all of the others.
+		var turn: float = _off(sq.centre(), place.at) + (place.far if _is_guard(seat, sq) else 0.0)
+		if not but.has(sq) and turn < first and _kept_back(seat, sq, place, armour, now, but) == "":
+			first = turn
 			best = sq
 	return best
 
 
-## Whether the guard who stands here may leave: his base is quiet, and neither his headquarters nor
+func _in_reach(seat: Dictionary, place: Dictionary) -> Array:
+	return seat.cmd._my_squads(seat.team).filter(func(sq: Variant) -> bool: return _off(sq.centre(), place.at) < place.far)
+
+
+func _is_guard(seat: Dictionary, sq: Variant) -> bool:
+	return seat.cmd._plan.get(sq.get_instance_id(), {}).get("task", -1) == load(COMMANDER).Task.GARRISON
+
+
+## What keeps a squad from answering this alarm, in words for the log, or "" if it may go. It has to be calm, and not at
+## a flag, in an attack, building a base or answering another alarm. Against vehicles alone it takes one with a rocket.
+## Its size comes last, so the log counts only those as too small that nothing else keeps back.
+func _kept_back(seat: Dictionary, sq: Variant, place: Dictionary, armour: bool, now: float, but: Array) -> String:
+	var what := _held_by(seat, sq)
+	if what == "":
+		what = _kept_by_job(seat, sq, place, now, but)
+	if what != "":
+		return what
+	var men := _bodies(sq).filter(_fights)
+	if armour and not men.any(_beats_armour):
+		return "without a rocket"
+	return "free but too small" if men.size() < LEAST else ""
+
+
+func _kept_by_job(seat: Dictionary, sq: Variant, place: Dictionary, now: float, but: Array) -> String:
+	var job: Dictionary = seat.cmd._plan.get(sq.get_instance_id(), {})
+	if _is_guard(seat, sq):
+		return _stays_on_guard(seat, job.at, now) if _off(sq.centre(), place.at) < FAR else "guarding a base too far off"
+	if not _waits(sq, job):
+		var task: Variant = load(COMMANDER).Task.find_key(job.get("task", -1))
+		return "on another job (%s)" % task.to_lower() if task != null else "without a job"
+	return "" if _flag_spares(seat, sq, place.point, but) else "kept at a flag in front"
+
+
+## For the log: how many squads are in reach, and what keeps them back, the most frequent first.
+func _who_is_near(seat: Dictionary, place: Dictionary, armour: bool, now: float) -> String:
+	var why := {}
+	for sq: Variant in _in_reach(seat, place):
+		var what := _kept_back(seat, sq, place, armour, now, [])
+		why[what] = why.get(what, 0) + 1
+	var most := why.keys()
+	most.sort_custom(func(a: String, b: String) -> bool: return why[a] > why[b])
+	var said := PackedStringArray()
+	var rest := 0
+	for what: String in most:
+		if said.size() < REASONS:
+			said.append("%d %s" % [why[what], what if what != "" else "free by now"])
+		else:
+			rest += why[what]
+	if rest > 0:
+		said.append("%d for other reasons" % rest)
+	return "Squads within %.0f m: %s" % [place.far, ", ".join(said) if not said.is_empty() else "none"]
+
+
+func _waits(_sq: Variant, job: Dictionary) -> bool:
+	var tasks: Dictionary = load(COMMANDER).Task
+	return job.get("task", -1) in [tasks.SCREEN, tasks.DIG]
+
+
+## Whether the flag in front that keeps this squad (fubarfor_posts.gd) can do without it. The game sends a squad as a
+## whole, so two of its men can't stay, as they do when fubarfor_rescue.gd takes some. Others have to be there. An alarm
+## at the flag itself takes nobody away from it.
+func _flag_spares(seat: Dictionary, sq: Variant, point: int, but: Array) -> bool:
+	var post: Dictionary = seat.get("posts", {}).get("squads", {}).get(sq.get_instance_id(), {})
+	if not post.get("kept", false) or post.flag == point:
+		return true
+	var cmd: Variant = seat.cmd
+	var at: Vector3 = cmd.net.points.points[post.flag].at
+	var enemies := _known_enemies(seat, INF)
+	if _near(enemies.men, at, QUIET_R) + _near(enemies.hulls, at, QUIET_R) > 0:
+		return false
+	var leave := []
+	for other: Variant in cmd.game.squads:
+		if is_instance_valid(other) and (other == sq or but.has(other) or cmd.ops.holds_squad(other) \
+				or cmd.war.force.holds_section(other)):
+			leave += _bodies(other)
+	return _home(seat, at).filter(func(man: Variant) -> bool: return not leave.has(man)).size() >= STAY
+
+
+## His squads whose job fits and that nothing else needs.
+func _free_squads(seat: Dictionary, fits: Callable) -> Array:
+	return seat.cmd._my_squads(seat.team).filter(func(sq: Variant) -> bool:
+		return fits.call(sq, seat.cmd._plan.get(sq.get_instance_id(), {})) and _held_by(seat, sq) == "")
+
+
+## What else needs the squad, whatever its job, in words for the log, or "". A carrier's squad keeps the job it had
+## before. The last one is a list of the game's own, with several reasons in it.
+func _held_by(seat: Dictionary, sq: Variant) -> String:
+	var cmd: Variant = seat.cmd
+	var war: Variant = cmd.war
+	if war.force.holds_section(sq):
+		return "in an attack"
+	if sq.in_contact():
+		return "in a fight"
+	if cmd.ops.holds_squad(sq):
+		return "in another operation"
+	if war._pad_crew.values().has(sq):
+		return "building a base"
+	if cmd._plan.get(sq.get_instance_id(), {}).get("tunnel", false):
+		return "digging a tunnel"
+	if war.is_picket(seat.team, sq):
+		return "guarding or taking a flag"
+	if cmd.mounted != null and cmd.mounted.held(seat.team).has(sq):
+		return "riding a carrier"
+	return "" if war._loose([sq]).has(sq) else "the game's own choice"
+
+
+## What keeps the guard who stands here from leaving, or "": his base has to be quiet, and neither his headquarters nor
 ## his last one.
-func _may_leave(seat: Dictionary, at: Vector3, now: float) -> bool:
+func _stays_on_guard(seat: Dictionary, at: Vector3, now: float) -> String:
 	var bases: Array = seat.alarm.loud.keys().map(func(id: int) -> Variant: return instance_from_id(id))
 	bases.sort_custom(func(a: Variant, b: Variant) -> bool:
 		return _off(a.global_position, at) < _off(b.global_position, at))
-	return bases.size() > 1 and _off(bases[0].global_position, at) <= GUARD_R \
-		and not seat.cmd.net.is_main_fob(bases[0]) \
-		and now - seat.alarm.loud[bases[0].get_instance_id()] >= QUIET_S
+	if bases.size() <= 1:
+		return "guarding his last base"
+	if _off(bases[0].global_position, at) > GUARD_R:
+		return "on guard away from his bases"
+	if seat.cmd.net.is_main_fob(bases[0]):
+		return "guarding his headquarters"
+	return "" if now - seat.alarm.loud[bases[0].get_instance_id()] >= QUIET_S else "guarding a base that isn't quiet"
 
 
 func _running(seat: Dictionary) -> Array:
@@ -488,14 +578,14 @@ func _find_shooter(seat: Dictionary, one: Dictionary, known: Array, now: float) 
 
 ## Counts each of these once for a closed road. Of who shot, only where from, and whether it was a vehicle:
 ## that much the game tells every general about his own trucks. A shooter he doesn't know is put down
-## where the truck was. An ambush of his, and his men on their way to a flag, are sent by the same kind of
-## order, but guard no road. The game says in the note what its own are.
+## where the truck was. His men on their way to a flag are sent by the same kind of order, but guard no road.
+## The game says in the note what its own are.
 func _count_answers(seat: Dictionary, one: Dictionary) -> void:
 	var by_it := func(at: Vector3, r: float) -> bool:
 		return one.road.spots.any(func(spot: Vector3) -> bool: return _off(at, spot) <= r)
 	var men: Array = seat.cmd.opponents[seat.team].raiders.filter(func(shot: Dictionary) -> bool:
 		return not shot.hull and shot.at != shot.lorry and by_it.call(shot.lorry, LOST_AT)) if seat.cmd.opponents.has(seat.team) else []
-	var free := _free_squads(seat, _waits.bind(seat)).filter(func(sq: Variant) -> bool:
+	var free := _free_squads(seat, _waits).filter(func(sq: Variant) -> bool:
 		return _bodies(sq).filter(_fights).size() >= ENOUGH) if not men.is_empty() and not one.squad else []
 	var is_so := {
 		"by_men": not men.is_empty(),
@@ -510,7 +600,7 @@ func _count_answers(seat: Dictionary, one: Dictionary) -> void:
 
 ## His rocket men near a place: those in squads that wait, and all.
 func _rockets_near(seat: Dictionary, at: Vector3) -> Vector2i:
-	var free := _free_squads(seat, _waits.bind(seat))
+	var free := _free_squads(seat, _waits)
 	var out := Vector2i.ZERO
 	for sq: Variant in seat.cmd._my_squads(seat.team):
 		var n := _bodies(sq).filter(func(man: Variant) -> bool:

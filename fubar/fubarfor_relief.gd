@@ -28,10 +28,16 @@ extends RefCounted
 ## While the flag is open, two men are on their way to take it (fubarfor_flags.gd), and the game leads
 ## only one squad to a flag. So the free squad follows them as a guard of the game's for a road, which
 ## leads just beside the flag. A squad that comes to two men who hold the flag already goes the same way.
-## It takes over when the flag is his and it is nearly there, or when the two are dead or called off. In a
-## match the two left as soon as a squad had set out from 525 m off, and the flag had nobody for minutes.
+## It takes over when the flag is his and it is nearly there, or when nobody is left there. In a match the
+## two left as soon as a squad had set out from 525 m off, and the flag had nobody for minutes.
 ## The game would call in such a guard after 90 s without danger, so this says every second that there is
 ## some. If this part stops, or after a saved match is loaded, the squad comes home by itself.
+##
+## Until the flag is his, the squad stays with this part, also when the two have died and when the enemy takes the flag
+## first. As the flag's guard it would be free again as soon as the game knows of about two enemies there: in six openings a
+## squad of five or nine turned round like that, five times before two enemies. It goes in when there are enough men for
+## each enemy he knows of. Otherwise it waits out of rifle range, and the next free squads come to it. When that takes
+## too long, or two squads wouldn't be enough, the flag is his attacks' business.
 ##
 ## Any flag of his where nobody is left gets men again as soon as he has some. The game asks for them once
 ## every round, but after the attacks and the guards of his bases have had theirs. In one match a lone
@@ -43,7 +49,6 @@ const BOTS := "res://scripts/logistics/rts_seat.gd"
 const FORCE := "res://scripts/logistics/rts_force.gd"
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"
 const OPS := "res://scripts/logistics/rts_ops.gd"
-const WATCH := "res://scripts/logistics/exp_base_watch.gd"
 const SOLDIER := "res://scripts/units/soldier_class.gd"
 const BRAIN := "res://scripts/ai/soldier_brain.gd"
 const GENERAL := "res://scripts/logistics/exp_general.gd"
@@ -86,6 +91,26 @@ const THERE_M := 130.0
 const GUARD_REST_S := 60.0
 ## It takes over from two men only this near the flag. The game posts such a guard from 45 m on.
 const AT_HAND := 60.0
+## While the flag isn't his: so many men go in for each enemy whom somebody has seen within THERE_M of it in the last SEEN_S.
+## The game's picture forgets a man after 26 s. In one match he knew of three enemies there, 5 s later of none, and 10 s after
+## that they stood on the flag. In all of eight openings there were still enemies after three minutes.
+## Those who are nearer than THERE_M already, or have gone in together, turn back only with fewer than EACH_BACK, and from AT_HAND on
+## they don't. In the recordings 6 to 12 men took a flag from two to six enemies in 7 of 14 tries with two or more for each
+## of them, and with fewer in 10 of 52. Where two men came within 40 m of the flag it fell in 15 of 22, otherwise in 2 of 44.
+const EACH := 3
+const EACH_BACK := 2
+const SEEN_S := 180.0
+## The others wait this far off, as fubarfor_mass.gd does, BESIDE_M apart. A squad within NEAR_M of the flag is there. Against
+## more than MOST men can take on, two squads of nine, nobody waits.
+const OUT_M := 210.0
+const NEAR_M := 240.0
+const BESIDE_M := 20.0
+const MOST := 18
+## A squad waits this long for another one to be free, and LEAD_S for all of them to be there. In eight openings nine new
+## men had come out of his bases within 5 to 177 s, seven times within 100 s, and had 400 to 1,200 m to go. Each way,
+## to the flag's surroundings and from there onto it, may take LEAD_S too.
+const CALL_S := 120.0
+const LEAD_S := 300.0
 ## An ally's squad this near guards it already.
 const PRESENT := 40.0
 ## No other flag gives up its guard for it in the first FRESHLY_S after it has become his. The squad that the game or
@@ -110,10 +135,11 @@ const TEAM := 3
 ## men stay in that attack. Not more than one squad in CALL_REST_S.
 const ALONE_S := 30.0
 const CALL_REST_S := 60.0
-## A squad that fubarfor_posts.gd has sent to an empty flag counts as on its way while it comes NEARER_M nearer
-## in STILL_S. The game measures by the same numbers whether a guard is stuck.
+## A squad counts as on its way to a flag while it comes NEARER_M nearer in STILL_S, whoever has sent it.
 const NEARER_M := 10.0
-const STILL_S := 60.0
+const STILL_S := 30.0
+## When it hasn't been on its way for so long, it begins anew: from where it is then, not from how near it once was.
+const ANEW_S := 5.0
 ## fubarfor_assault.gd leads the squads with this mark.
 const HELD := &"stage_hold"
 
@@ -361,8 +387,7 @@ static func _is_spare(seat: Dictionary, sq: Variant, digs := false, looks := fal
 			or war.is_picket(seat.team, sq) or war.is_scout(seat.team, sq) or war.force.holds_section(sq) \
 			or cmd.ops.holds_squad(sq) or (cmd.mounted != null and cmd.mounted.held(seat.team).has(sq)) \
 			or sq == war._work_party.get(seat.team) or war._pad_crew.values().has(sq) \
-			or sq == cmd._stakes.get(seat.team, {}).get("sq") or seat.get("flags", {}).get("crew", []).has(sq) \
-			or load(WATCH)._keep.get(seat.team, {}).values().has(sq.get_instance_id()):
+			or sq == cmd._stakes.get(seat.team, {}).get("sq") or seat.get("flags", {}).get("crew", []).has(sq):
 		return false
 	return _is_infantry(sq, engineers)
 
@@ -469,14 +494,25 @@ func _guard_middle(seat: Dictionary, held: Array, now: float) -> String:
 		or seat.get("flags", {}).get("open", {}).get("walks", {}).has(flag.index)
 	his.sent = his.sent or walking
 	var taken: bool = flag.holder >= 0 and flag.holder != seat.team
-	var crowd: bool = _enemies_near(seat, flag.at) > TOO_MANY
+	var enemies := _enemies_near(seat, flag.at)
+	var crowd := enemies > TOO_MANY
 	if not his.ahead.is_empty():
-		var squad: Variant = _behind_the_two(seat, flag)
-		var goes_on: bool = squad != null and not taken and not (crowd and _off(squad.centre(), flag.at) > THERE_M)
-		if goes_on and flag.holder != seat.team and walking:
-			return "two men are to take it, a squad follows"
+		var led := _led(seat, flag, now)
+		if not led.is_empty() and flag.holder != seat.team:
+			var how := _lead(seat, flag, led, walking, now)
+			if how != "":
+				return how
+			led = []
+		var squad: Variant = null
+		for one: Dictionary in led:
+			if squad == null or _off(one.sq.centre(), flag.at) < _off(squad.centre(), flag.at):
+				squad = one.sq
+		var goes_on: bool = squad != null and (not crowd or _off(squad.centre(), flag.at) <= THERE_M
+			or _men(_squads_of(led)) >= EACH_BACK * enemies)
 		var two: bool = guard != null and guard.alive().size() <= KEEP
 		if goes_on and two and _off(squad.centre(), flag.at) > AT_HAND:
+			if his.ahead.has("wait"):
+				_go_in(seat, flag, now)
 			return "two men hold it, a squad comes"
 		_end_way(seat)
 		if goes_on and (guard == null or two):
@@ -493,7 +529,7 @@ func _guard_middle(seat: Dictionary, held: Array, now: float) -> String:
 		return ""
 	if _ally_guards(seat, flag):
 		return "an ally guards it"
-	if crowd:
+	if crowd or (flag.holder != seat.team and EACH * _seen_there(seat, flag.at, SEEN_S).men > MOST):
 		return "too many enemies there"
 	var first: bool = flag.holder != seat.team and walking
 	var squad: Variant = null
@@ -512,9 +548,10 @@ func _guard_middle(seat: Dictionary, held: Array, now: float) -> String:
 	print("[fubarfor] %d:%02d side %d: a squad of %d goes to guard the middle flag %s, %.0f m off%s" % [int(now) / 60,
 		int(now) % 60, seat.team, squad.alive().size(), flag.letter, _off(squad.centre(), flag.at),
 		", behind the two men who take it" if first else "" if guard == null else ", and takes over from two men there"])
-	if first or (guard != null and _off(squad.centre(), flag.at) > AT_HAND):
-		_send_behind(seat, flag, squad)
-		return "two men are to take it, a squad follows" if first else "two men hold it, a squad comes"
+	if flag.holder != seat.team or (guard != null and _off(squad.centre(), flag.at) > AT_HAND):
+		his.ahead = {"led": [_send(seat, squad, flag.at)]}
+		return "two men are to take it, a squad follows" if first else "two men hold it, a squad comes" if guard != null \
+			else "%d men go there" % squad.alive().size()
 	_enter(seat, flag, guard, squad)
 	return "%d men" % squad.alive().size()
 
@@ -526,11 +563,112 @@ func _enter(seat: Dictionary, flag: Variant, guard: Variant, squad: Variant) -> 
 		seat.cmd._release_line(guard)
 
 
-func _send_behind(seat: Dictionary, flag: Variant, squad: Variant) -> void:
+## The squads on their way to the middle flag, while it isn't his: they go in, or wait for more, or he gives it up, which
+## returns "". Otherwise how it stands, for the log.
+func _lead(seat: Dictionary, flag: Variant, led: Array, walking: bool, now: float) -> String:
+	var ahead: Dictionary = seat.relief.ahead
+	var squads := _squads_of(led)
+	var near := squads.filter(func(sq: Variant) -> bool: return _off(sq.centre(), flag.at) <= NEAR_M)
+	var men := _men(squads if near.is_empty() else near)
+	var off := _nearest(squads.map(func(sq: Variant) -> Vector3: return sq.centre()), flag.at)
+	# While they wait nobody may see the flag, so nobody there is forgotten.
+	var seen := _seen_there(seat, flag.at, LEAD_S if ahead.has("wait") else SEEN_S)
+	var enemies: int = seen.men
+	var against := "against %d%s" % [enemies, ", last seen %d s ago" % seen.ago if enemies > 0 else ""]
+	# Two of the enemy's were there first, say, with a squad behind them. In seven of eight simulated matches seven to nine
+	# men went on like that, "against 0", and some five of them fell. Nearer than THERE_M they see for themselves.
+	if enemies > 0:
+		ahead.known = true
+	elif flag.holder >= 0 and not walking and not ahead.has("known") and off > THERE_M:
+		return _give_up(seat, flag, now, "the enemy has it, and nobody has seen who is there")
+	if ahead.has("wait"):
+		if enemies > 0 and (near.is_empty() or men < EACH * enemies):
+			return _wait(seat, flag, led, men, enemies, against, now)
+		_go_in(seat, flag, now)
+		_say_middle(seat, now, "%d men go in at the middle flag %s, %s" % [men, flag.letter, against])
+	elif off > AT_HAND and men < (EACH_BACK if off <= THERE_M or ahead.has("in") else EACH) * enemies:
+		return _wait(seat, flag, led, men, enemies, against, now)
+	# The game calls off a squad in contact that has lost half of its best strength, and this kind of operation with four
+	# in ten left, wherever they are. In the simulator four men 3 m from the flag left it to the last enemy there.
+	if men >= enemies:
+		for one: Dictionary in led:
+			if _off(one.sq.centre(), flag.at) <= AT_HAND:
+				seat.cmd.ops._peak[one.sq.get_instance_id()] = one.sq.alive().size()
+				one.op.peak = one.sq.alive().size()
+	if walking and not ahead.has("goes"):
+		return "two men are to take it, a squad follows"
+	if not ahead.has("goes"):
+		ahead.goes = now
+		_say_middle(seat, now, "%d men go on to the middle flag %s without the two, %.0f m off, %s" % [men, flag.letter, off, against])
+	if not near.is_empty() and not ahead.has("near"):
+		ahead.near = true
+		ahead.goes = now
+	if now - ahead.goes > LEAD_S:
+		return _give_up(seat, flag, now, "it isn't his after %d s" % LEAD_S)
+	return "%d men go there, %s" % [men, against]
+
+
+## Out of rifle range, on the side the first squad has come from, until there are enough.
+func _wait(seat: Dictionary, flag: Variant, led: Array, men: int, enemies: int, against: String, now: float) -> String:
+	var his: Dictionary = seat.relief
+	var ahead: Dictionary = his.ahead
+	var waited: float = now - ahead.get_or_add("waits", now)
+	if EACH * enemies > MOST:
+		return _give_up(seat, flag, now, "%d enemies there" % enemies)
+	if waited > LEAD_S:
+		return _give_up(seat, flag, now, "not enough men after %d s, %d against %d" % [LEAD_S, men, enemies])
+	if not ahead.has("wait"):
+		var way: Vector3 = led[0].sq.centre() - flag.at
+		way.y = 0.0
+		ahead.wait = way.normalized()
+		for i in led.size():
+			_end(seat, led[i].op)
+			led[i].op = _send(seat, led[i].sq, _waits_at(seat, flag, i)).op
+		_say_middle(seat, now, "%d men wait %.0f m from the middle flag %s, %s" % [men, OUT_M, flag.letter, against])
+	if _men(_squads_of(led)) < EACH * enemies:
+		var next: Variant = _whole_squad(seat, flag.at)
+		if next != null:
+			_say_middle(seat, now, "a squad of %d comes to those who wait at the middle flag %s, %.0f m off" % [next.alive().size(),
+				flag.letter, _off(next.centre(), flag.at)])
+			his.guards += 1
+			ahead.led.append(_send(seat, next, _waits_at(seat, flag, ahead.led.size())))
+		elif led.size() == 1 and waited > CALL_S:
+			return _give_up(seat, flag, now, "nobody else free after %d s, %d against %d" % [waited, men, enemies])
+	return "%d men wait for more, %s" % [men, against]
+
+
+func _waits_at(seat: Dictionary, flag: Variant, i: int) -> Vector3:
+	var way: Vector3 = seat.relief.ahead.wait
+	return seat.cmd.war.force._free(flag.at + way * OUT_M + way.cross(Vector3.UP) * BESIDE_M * i)
+
+
+## All of them, also those who are still on their way to the others.
+func _go_in(seat: Dictionary, flag: Variant, now: float) -> void:
+	var ahead: Dictionary = seat.relief.ahead
+	for one: Dictionary in ahead.led:
+		_end(seat, one.op)
+		one.op = _send(seat, one.sq, flag.at).op
+	ahead.erase("wait")
+	ahead["in"] = true
+	ahead.goes = now
+
+
+func _give_up(seat: Dictionary, flag: Variant, now: float, why: String) -> String:
+	_say_middle(seat, now, "gives up the middle flag %s for now: %s" % [flag.letter, why])
+	seat.relief.next_guard = now + GUARD_REST_S
+	return ""
+
+
+func _say_middle(seat: Dictionary, now: float, what: String) -> void:
+	print("[fubarfor] %s side %d: %s" % [_clock(now), seat.team, what])
+
+
+## A squad goes there in an operation of its own, so the game doesn't give it anything else to do: {"sq", "op"}.
+func _send(seat: Dictionary, squad: Variant, at: Vector3) -> Dictionary:
 	var cmd: Variant = seat.cmd
 	# A saved match has this, so it is plain data.
 	var op: Dictionary = cmd.ops._launch(seat.team, cmd.effective(seat.team), {"kind": load(OPS).Kind.ROAD_GUARD,
-		"at": flag.at, "watch": flag.at, "squads": [squad], "why": "two men are alone at the middle flag",
+		"at": at, "watch": at, "squads": [squad], "why": "two men are alone at the middle flag",
 		"note": "a section goes to two men at the middle flag"})
 	# The game frees only those at a post. Men who dig would go on digging.
 	var brain: Script = load(BRAIN)
@@ -541,36 +679,51 @@ func _send_behind(seat: Dictionary, flag: Variant, squad: Variant) -> void:
 			man.clear_order()
 	var key: int = cmd.ops._k(seat.team)
 	cmd.ops._ops[key] = cmd.ops._ops.get(key, []) + [op]
-	seat.relief.ahead = {"op": op, "sq": squad}
+	return {"sq": squad, "op": op}
 
 
-## The squad on its way to the two, or null when the game has ended that or only a few are left.
-func _behind_the_two(seat: Dictionary, flag: Variant) -> Variant:
+## Those still on their way to the middle flag. Not when the game has ended that or only a few are left.
+func _led(seat: Dictionary, flag: Variant, now: float) -> Array:
 	var ops: Variant = seat.cmd.ops
-	var ahead: Dictionary = seat.relief.ahead
-	if not is_instance_valid(ahead.sq) or ahead.sq.alive().size() <= KEEP \
-			or not ops._ops.get(ops._k(seat.team), []).any(func(op: Dictionary) -> bool: return is_same(op, ahead.op)):
-		return null
-	ahead.op.hot_t = ops._now()
-	# After four minutes the game posts them wherever they are.
-	if ahead.op.phase == load(OPS).Phase.GO:
-		ahead.op.since = ops._now()
-	# Or they would stop for any enemy they know of, however far off. The mark lasts for 5 s, and the game doesn't
-	# give it to a road guard.
-	seat.cmd.war._far_mark(ahead.sq, flag.at, _off(ahead.sq.centre(), flag.at))
-	return ahead.sq
+	var out := []
+	for one: Dictionary in seat.relief.ahead.led:
+		if not is_instance_valid(one.sq) or one.sq.alive().size() <= KEEP \
+				or not ops._ops.get(ops._k(seat.team), []).any(func(op: Dictionary) -> bool: return is_same(op, one.op)):
+			_end(seat, one.op)
+			_say_middle(seat, now, "a squad for the middle flag %s drops out, %s" % [flag.letter, "nobody is left"
+				if not is_instance_valid(one.sq) or one.sq.alive().is_empty()
+				else "%d men left, %.0f m off" % [one.sq.alive().size(), _off(one.sq.centre(), flag.at)]])
+			continue
+		one.op.hot_t = ops._now()
+		# After four minutes the game posts them wherever they are.
+		if one.op.phase == load(OPS).Phase.GO:
+			one.op.since = ops._now()
+		# Or they would stop for any enemy they know of, however far off. The mark lasts for 5 s, and the game doesn't
+		# give it to a road guard.
+		seat.cmd.war._far_mark(one.sq, one.op.at, _off(one.sq.centre(), one.op.at))
+		out.append(one)
+	seat.relief.ahead.led = out
+	return out
 
 
-## The squad is free again.
+func _squads_of(led: Array) -> Array:
+	return led.map(func(one: Dictionary) -> Variant: return one.sq)
+
+
+## All of them are free again.
 func _end_way(seat: Dictionary) -> void:
+	for one: Dictionary in seat.relief.ahead.get("led", []):
+		_end(seat, one.op)
+	seat.relief.ahead = {}
+
+
+func _end(seat: Dictionary, op: Dictionary) -> void:
 	var ops: Variant = seat.cmd.ops
-	var ahead: Dictionary = seat.relief.ahead
 	var key: int = ops._k(seat.team)
 	var running: Array = ops._ops.get(key, [])
-	if running.any(func(op: Dictionary) -> bool: return is_same(op, ahead.op)):
-		ops._guard_unpost(ops._op_men(ahead.op))
-		ops._ops[key] = running.filter(func(op: Dictionary) -> bool: return not is_same(op, ahead.op))
-	seat.relief.ahead = {}
+	if running.any(func(other: Dictionary) -> bool: return is_same(other, op)):
+		ops._guard_unpost(ops._op_men(op))
+		ops._ops[key] = running.filter(func(other: Dictionary) -> bool: return not is_same(other, op))
 
 
 ## The one flag nearest to halfway between the two sides, by the game's own count.
@@ -589,6 +742,32 @@ func _ally_guards(seat: Dictionary, flag: Variant) -> bool:
 func _enemies_near(seat: Dictionary, at: Vector3) -> int:
 	return seat.cmd._pic(seat.team).contact_list().filter(func(man: Dictionary) -> bool:
 		return _off(man.pos, at) <= THERE_M).size()
+
+
+## The same for whoever goes to the middle flag: everybody seen in the last `lately` seconds, and a fighting vehicle for as
+## many men as the game counts it. And how long ago somebody last saw one of the men. The game's longer memory holds a man
+## for some four minutes, unless he has died or been seen elsewhere.
+func _seen_there(seat: Dictionary, at: Vector3, lately: float) -> Dictionary:
+	var cmd: Variant = seat.cmd
+	var roles: Dictionary = load(ESTIMATOR).Role
+	var known: Dictionary = cmd.brain.intel._rec.get(seat.team, {})
+	var men := 0
+	var ago := INF
+	for id: int in known:
+		var seen: Dictionary = known[id]
+		# Vehicles, trenches and whole bases are in there too.
+		if not seen.kind in ["man", "post"] or seen.role == roles.NONE or cmd._now() - seen.t > lately \
+				or _off(seen.pos, at) > THERE_M or not is_instance_id_valid(id):
+			continue
+		var foe: Variant = instance_from_id(id)
+		if not foe.dead and not foe.downed:
+			men += 1
+			ago = minf(ago, cmd._now() - seen.t)
+	# He goes by whichever holds more. The longer memory takes them over from the picture, but not in the same second.
+	var now_there := _enemies_near(seat, at)
+	if now_there > men or ago == INF:
+		ago = 0.0
+	return {"men": maxi(men, now_there) + load(FORCE).HULL_MEN * _hulls_near(seat, at), "ago": ago}
 
 
 func _whole_squad(seat: Dictionary, at: Vector3) -> Variant:
@@ -778,8 +957,10 @@ func _coming(seat: Dictionary, flag: Variant) -> int:
 
 
 ## The squads that are on their way to that flag: in an operation of the game's or his that leads there, such as an
-## answer to an alarm. Or its guard, or a squad that fubarfor_posts.gd has given a post there, unless something
-## else has taken them since. Or those he has sent from another seat of his side.
+## answer to an alarm. Or its guard, or a squad that fubarfor_posts.gd has given a post there and keeps for it,
+## unless something else has taken them since. Or those he has sent from another seat of his side. Only those that are
+## there or come nearer: in real matches, "men on the way" to an empty flag brought somebody within a minute in 19 of
+## 139 cases, and meanwhile he sent nobody else.
 func _on_the_way(seat: Dictionary, flag: Variant) -> Array:
 	var cmd: Variant = seat.cmd
 	var screen: int = load(COMMANDER).Task.SCREEN
@@ -794,11 +975,12 @@ func _on_the_way(seat: Dictionary, flag: Variant) -> Array:
 		if not is_instance_valid(sq) or sq.team != seat.team:
 			continue
 		var id: int = sq.get_instance_id()
-		var posted: bool = posts.get(id, {}).get("flag", -1) == flag.index and cmd._plan.get(id, {}).get("task", screen) == screen \
-			and _comes_nearer(seat, flag, sq)
+		var posted: bool = posts.get(id, {}).get("flag", -1) == flag.index and posts[id].get("kept", false) \
+			and cmd._plan.get(id, {}).get("task", screen) == screen and _comes_nearer(seat, flag, sq)
 		if sent.has(sq) or (not _owns(seat, sq) and id == _guards.get(_key(seat, flag), 0)) \
 				or ((posted or is_same(sq, guard)) and not cmd.war.force.holds_section(sq) and not cmd.ops.holds_squad(sq)):
-			out.append(sq)
+			if posted or _off(sq.centre(), flag.at) <= BARE_M or _comes_nearer(seat, flag, sq):
+				out.append(sq)
 	return out
 
 
@@ -807,10 +989,10 @@ func _comes_nearer(seat: Dictionary, flag: Variant, sq: Variant) -> bool:
 	var now: float = seat.relief.at
 	var off := _off(sq.centre(), flag.at)
 	var near: Dictionary = seat.relief.bare[flag.index].near if seat.relief.bare.has(flag.index) else seat.relief.toward
-	var best: Dictionary = near.get_or_add(sq.get_instance_id(), {"off": off, "at": now})
-	if off <= best.off - NEARER_M:
-		near[sq.get_instance_id()] = {"off": off, "at": now}
-		return true
+	var best: Dictionary = near.get_or_add(sq.get_instance_id(), {"off": off, "at": now, "asked": now})
+	if off <= best.off - NEARER_M or now - best.asked > ANEW_S:
+		best.merge({"off": off, "at": now}, true)
+	best.asked = now
 	return now - best.at < STILL_S
 
 

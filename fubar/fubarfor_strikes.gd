@@ -10,16 +10,19 @@ extends RefCounted
 ##
 ## So a helicopter with its rockets on board flies at a base he knows of, near ones sooner than far. It
 ## goes round one side where he knows of fewer enemies than on the straight way, and of fewer of their
-## bases, as that player did. It stays away from the anti-air he knows of, but for a single missile man at
-## the base. Its way home is chosen like that too. The game would bring it back straight: that is how
-## his first one was shot down, over the next base. Once it has turned for its pad, or while no base
-## has a way in, the game has it: it may support an attack meanwhile.
+## bases, as that player did. It stays away from the anti-air he knows of. Its way home is chosen like
+## that too. The game would bring it back straight: that is how his first one was shot down, over the
+## next base. Once it has turned for its pad, or while no base has a way in, the game has it: it may
+## support an attack meanwhile.
 ##
-## The game tells its generals of an enemy base only when their soldiers see it. In most matches that
-## was the headquarters alone, of six bases that stood. A person's map also shows the bases that their
-## side's vehicles and helicopters pass, so he remembers those as well. And while he knows of none but
-## the headquarters, the helicopter goes there by one side and comes home straight if it can, so it
-## sees two ways. In the recordings that would have passed 1.1 bases a flight, straight both ways 0.4.
+## Never at a headquarters: missile men guard it from the start, and one flight isn't enough for it. In the
+## matches of 22 and 23 December his strikes destroyed 19 of 23 bases that had no missile man within 170 m when he
+## set out, for 4 helicopters. With one there it was 1 of 9 for 3 helicopters, and 1 of 14 headquarters for 8.
+## Wherever the recordings show it he hadn't known of those men.
+##
+## The game tells its generals of an enemy base only when their soldiers see it. A person's map also
+## shows the bases that their side's vehicles and helicopters pass, so he remembers those as well. In 8 of 9
+## recordings he knew of one besides the headquarters by 13:06, before his first helicopter was there.
 ##
 ## The game would also send one that stands idle to look at the enemy base furthest back, as soon as he has seen a
 ## marksman, say, because then there must be a research block. It flies straight there and right over the base, whatever
@@ -36,7 +39,6 @@ extends RefCounted
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const DAMAGE := "res://scripts/logistics/structure_damage.gd"
 const INTEL := "res://scripts/logistics/rts_intel.gd"
-const RAID := "user://mods/fubar/fubarfor_raid.gd"
 
 ## The share of its rockets it sets out with at least. A load of about 40 is enough for one base.
 const LOADED := 0.75
@@ -49,10 +51,6 @@ const LOADING_S := 180.0
 ## How much sooner he goes for a base he has damaged, and the distance in metres that halves his interest in one.
 const DAMAGED := 1.5
 const HALF_AS_GOOD := 800.0
-## How much less he goes for a base with a missile man he knows of, or for a headquarters: that has one from the start,
-## and one flight is rarely enough for it. In the recordings none of 18 helicopters was lost 45 to 160 m from a base
-## without one, and 2 of 6 with one.
-const GUARDED := 0.5
 ## How far a vehicle sees a base on a person's map, in metres.
 const SEES := 58.0
 ## A base with his own side's men this near is left alone, in metres.
@@ -60,9 +58,6 @@ const OWN_MEN := 45.0
 ## A way round passes the middle of the straight one at this distance. Nearer bases need none.
 const ROUND := 400.0
 const STRAIGHT := 400.0
-## While he looks for bases, the straight way counts like so many metres more, and so does the side by
-## which the last one flew.
-const SEEN_BEFORE := 400.0
 const EDGE := 60.0
 ## Each enemy he knows of this near to a way counts like so many metres more, and how sure he has to
 ## be that the enemy is still there.
@@ -75,8 +70,6 @@ const BASE_NEAR := 150.0
 ## A way round is up to 494 m longer, so he never flies past a single one that he can go round.
 const BASE_COSTS := 500.0
 const ANTI_AIR_COSTS := 1000.0
-## The reach of a missile man, by the game's own count. Its anti-air vehicles reach further.
-const MISSILE_MAN := 170.0
 ## It turns for the next leg this near to the point it flies to, and doesn't turn back any more this
 ## near to the base.
 const THERE := 70.0
@@ -109,7 +102,7 @@ func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("strikes"):
 		# In "last", for each of his helicopters: the flight it is on or flies home from, or an empty one.
 		seat.strikes = {"flights": {}, "last": {}, "wary": {}, "damaged": {}, "loading": {}, "vain": 0, "rest": 0.0, "now": [],
-			"open": false, "flown": 0, "fallen": {}, "lost": 0, "found": {}, "turned": Vector3.INF, "told": {}}
+			"open": false, "flown": 0, "fallen": {}, "lost": 0, "found": {}, "told": {}}
 		_seats[seat.key] = seat
 	var his: Dictionary = seat.strikes
 	var alive := {}
@@ -243,12 +236,11 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 		return "gets no rockets"
 	if _is_needed_at_home(seat, v):
 		return "needed at his own bases"
-	var is_looking: bool = bases.all(func(base: Variant) -> bool: return seat.cmd.net.is_main_fob(base))
 	var goal: Variant = null
 	var way: Array[Vector3] = []
 	for base: Variant in bases:
 		if not _own_men_near(seat, base.global_position):
-			way = _way_in(seat, v.global_position, base.global_position, is_looking)
+			way = _way_in(seat, v.global_position, base.global_position)
 			if not way.is_empty():
 				goal = base
 				break
@@ -269,12 +261,11 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 	seat.strikes.flights[v.get_instance_id()] = flight
 	seat.strikes.last[v.get_instance_id()] = flight
 	seat.strikes.flown += 1
-	seat.strikes.turned = way[0]
 	# The game leaves a helicopter alone that is on its way to look at a place, until it gets there.
 	# This one stops short of it.
 	seat.cmd.air._looking[v.get_instance_id()] = flight.at
-	_say(seat, now, "his helicopter sets out against %s at (%.0f, %.0f), %s" % [_name(seat, goal), flight.at.x,
-		flight.at.z, "straight" if way.size() == 1 else "round by (%.0f, %.0f)" % [way[0].x, way[0].z]])
+	_say(seat, now, "his helicopter sets out against the enemy base at (%.0f, %.0f), %s" % [flight.at.x, flight.at.z,
+		"straight" if way.size() == 1 else "round by (%.0f, %.0f)" % [way[0].x, way[0].z]])
 	return "sets out"
 
 
@@ -285,17 +276,12 @@ func _is_loading(seat: Dictionary, v: Variant, now: float) -> bool:
 
 ## The enemy bases he knows of that are worth a strike now, the best first.
 func _targets(seat: Dictionary, from: Vector3, now: float) -> Array:
-	var flak := _anti_air(seat)
 	var worth := {}
 	for base: Variant in _known_bases(seat):
 		var id: int = base.get_instance_id()
-		if now < seat.strikes.wary.get(id, 0.0) or load(RAID).is_going_to(seat, id):
+		if now < seat.strikes.wary.get(id, 0.0) or seat.cmd.net.is_main_fob(base):
 			continue
-		var is_main: bool = seat.cmd.net.is_main_fob(base)
-		var is_guarded: bool = is_main \
-			or flak.any(func(one: Array) -> bool: return _apart(one[0], base.global_position) <= one[1])
-		worth[base] = (GUARDED if is_guarded else 1.0) * (DAMAGED if seat.strikes.damaged.has(id) else 1.0) \
-			/ (1.0 + _apart(from, base.global_position) / HALF_AS_GOOD)
+		worth[base] = (DAMAGED if seat.strikes.damaged.has(id) else 1.0) / (1.0 + _apart(from, base.global_position) / HALF_AS_GOOD)
 	var out := worth.keys()
 	out.sort_custom(func(a: Variant, b: Variant) -> bool: return worth[a] > worth[b])
 	return out
@@ -335,11 +321,8 @@ func _is_needed_at_home(seat: Dictionary, v: Variant) -> bool:
 # --- The way in, and home ---
 
 ## The points to fly to, the base last. Empty when anti-air he knows of closes every way.
-func _way_in(seat: Dictionary, from: Vector3, base: Vector3, is_looking := false) -> Array[Vector3]:
-	return _way(seat, from, base, func(way: Array[Vector3]) -> float:
-		if _is_closed(seat, from, way):
-			return INF
-		return SEEN_BEFORE if is_looking and (way.size() == 1 or _apart(way[0], seat.strikes.turned) < ROUND) else 0.0)
+func _way_in(seat: Dictionary, from: Vector3, base: Vector3) -> Array[Vector3]:
+	return _way(seat, from, base, func(way: Array[Vector3]) -> float: return INF if _is_closed(seat, from, way) else 0.0)
 
 
 ## The points to fly to, the pad last. There is always one, because it can't stay.
@@ -381,12 +364,9 @@ func _ways(from: Vector3, to: Vector3, half: float) -> Array:
 	return out
 
 
-## One missile man at the base is a risk he takes: in the recordings one alone shot down 2 of the 6
-## helicopters that came near, two or more hit all 4.
+## A single missile man at the base is enough: with one there, 1 of 9 strikes destroyed it.
 func _is_closed(seat: Dictionary, from: Vector3, way: Array[Vector3]) -> bool:
-	var met := _anti_air(seat).filter(func(one: Array) -> bool: return _passes(from, way, one[0]) <= one[1])
-	return met.size() > 1 or met.any(func(one: Array) -> bool:
-		return one[1] > MISSILE_MAN or _apart(one[0], way.back()) > MISSILE_MAN)
+	return _anti_air(seat).any(func(one: Array) -> bool: return _passes(from, way, one[0]) <= one[1])
 
 
 ## How near a way comes to a place, in metres.
@@ -470,8 +450,7 @@ func _is_over(seat: Dictionary, v: Variant, flight: Dictionary) -> bool:
 
 
 ## To the next point, or at the base. A base that his side's men are taking isn't shot at. Like the
-## game's own runs, it attacks from further off where he knows of defenders. A headquarters has some
-## from the start.
+## game's own runs, it attacks from further off where he knows of defenders.
 func _fly_on(seat: Dictionary, v: Variant, flight: Dictionary) -> bool:
 	if flight.way.size() > 1:
 		v.order_to(flight.way[0])
@@ -482,7 +461,7 @@ func _fly_on(seat: Dictionary, v: Variant, flight: Dictionary) -> bool:
 	target.asker = seat.team
 	if not v.attack(target):
 		return false
-	if seat.cmd.net.is_main_fob(base) or seat.cmd.air.task()._held(seat.team, seat.cmd.brain.intel, flight.at):
+	if seat.cmd.air.task()._held(seat.team, seat.cmd.brain.intel, flight.at):
 		v.heli.range_attack = true
 	return true
 
@@ -544,10 +523,6 @@ func _lost(seat: Dictionary, id: int, now: float) -> void:
 		seat.strikes.fallen[flight.base] = true
 	_say(seat, now, "his helicopter is lost%s, the enemy base at (%.0f, %.0f) %s" % ["" if was_under_way else " on its way home",
 		flight.at.x, flight.at.z, "is destroyed" if has_fallen else "lost %.0f of %.0f" % [flight.hp - base.hp, flight.hp]])
-
-
-func _name(seat: Dictionary, base: Variant) -> String:
-	return "the enemy's headquarters" if seat.cmd.net.is_main_fob(base) else "the enemy base"
 
 
 func _say(seat: Dictionary, now: float, what: String) -> void:

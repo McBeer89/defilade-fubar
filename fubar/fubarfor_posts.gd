@@ -15,12 +15,26 @@ extends RefCounted
 ## A squad with a post keeps it, so that nobody marches back and forth. It is as free as before for the
 ## game's attacks and for his alarm (fubarfor_alarm.gd): both take it from here like any other.
 ##
+## But not while a flag in front needs it. In every round of the game's all squads are free again, and attacks,
+## base parties, digging jobs and the reserve choose long before place() is asked. Of 295 squads sent
+## to a flag in seven recorded matches, 29 were there within five minutes. And flags with few men fall: with an
+## enemy within 250 m, one with a single man was lost within five minutes in 33% of all looks, one with five to
+## seven in 12%. So keep(), which fubarfor_army_goes.gd calls before his attacks choose, takes the squads
+## that such a flag needs out of the game's list, and place() puts them back. The same goes for squads whose men
+## hunt a tank or carrier (fubarfor_hunt.gd): 9 of 22 hunts in recorded matches ended because another job had called
+## the men back.
+##
+## keep() comes too late for what the game hands out before his attacks: operations, guards of flags, parties for new
+## bases, and digging. In four simulated matches 24 of 53 squads that a flag was keeping went that way, nine of them to
+## dig, some after five minutes at the flag. So every squad that is taken while its flag keeps it gets a line in the log.
+##
 ## First of all, each flag in front where nobody has a rocket gets one of his rocket teams, beside the men who
 ## stand there. One troop carrier killed seven men on a flag, none of whom had a rocket. He buys his rocket men in
 ## teams of three, and hardly any larger squad has one: 3 of 26 in two saved matches.
 
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"
 const GOES := "res://scripts/logistics/rts_army_goes.gd"
+const OPS := "res://scripts/logistics/rts_ops.gd"
 const SOLDIER := "res://scripts/units/soldier_class.gd"
 ## The part beside this one that also sends men to flags.
 const RELIEF := "user://mods/fubar/fubarfor_relief.gd"
@@ -29,6 +43,15 @@ const RELIEF := "user://mods/fubar/fubarfor_relief.gd"
 ## flags fell to 15 men or fewer, and only 3 to 6 or fewer. 23 of 37 attacks had 6 or fewer.
 const FIRST_MEN := 15
 const OTHER_MEN := 6
+## A flag in front keeps its squads, the nearest first, until it has this many men who stay.
+const KEPT_MEN := 6
+## One that is on its way there has to come NEARER_M nearer in STILL_S, or it is free again.
+const NEARER_M := 10.0
+const STILL_S := 60.0
+## A flag this near to a finished base of the enemy's that he knows of keeps its squads as well. The game lets five special
+## forces land that near to one, and in one match two men lost a flag to them. (The game's rebels have none. He makes no
+## difference.)
+const DROP_R := 400.0
 ## Men of his side this near to a flag or base count, whoever leads them, in metres.
 const THERE := 60.0
 ## The fewest fighting men a squad needs to be sent, and the fewest missing men to send one for.
@@ -53,7 +76,8 @@ const TRENCH := 15.0
 
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("posts"):
-		seat.posts = {"squads": {}, "first": -1, "sent": 0, "rockets": 0, "left": 0, "place": place}
+		seat.posts = {"squads": {}, "first": -1, "sent": 0, "came": 0, "rockets": 0, "left": 0, "place": place,
+			"keep": keep, "kept": []}
 	seat.posts.now = now
 	return true
 
@@ -71,14 +95,69 @@ func line(seat: Dictionary) -> String:
 	var said := PackedStringArray()
 	for name: String in men:
 		said.append("%s %d" % [name, men[name]])
-	return "men with nothing else to do at his flags: %s (squads sent: %d, rocket teams among them: %d, left to the game: %d)" % [
-		", ".join(said) if not men.is_empty() else "none", his.sent, his.rockets, his.left]
+	return "men with nothing else to do at his flags: %s (squads sent: %d, arrived: %d, rocket teams: %d, kept there now: %d, left to the game: %d)" % [
+		", ".join(said) if not men.is_empty() else "none", his.sent, his.came, his.rockets,
+		his.squads.values().filter(func(post: Dictionary) -> bool: return post.kept).size(), his.left]
+
+
+## Takes the squads that a flag in front or a hunt needs out of `free`, for this round.
+func keep(seat: Dictionary, free: Array) -> void:
+	var his: Dictionary = seat.posts
+	his.kept = []
+	for hunt: Dictionary in seat.get("hunts", {}).get("on", []):
+		for man: Variant in hunt.men:
+			if is_instance_valid(man) and free.has(man.squad):
+				his.kept.append(man.squad)
+				free.erase(man.squad)
+	var posted := {}
+	for sq: Variant in free:
+		var post: Dictionary = his.squads.get(sq.get_instance_id(), {})
+		if not post.is_empty():
+			post.kept = false
+			if _flag(seat, post.flag).holder == seat.team and _keeps_its_men(seat, post.flag):
+				posted.get_or_add(post.flag, []).append(sq)
+	for index: int in posted:
+		var at: Vector3 = _flag(seat, index).at
+		var men := _there(seat, at, free).size()
+		# The game never takes its own guard of a flag for anything else, so he counts from afar too.
+		var guard: Variant = seat.cmd.war.picket_of(seat.team, index)
+		if guard != null and _off(guard.centre(), at) > THERE:
+			men += _men(guard)
+		posted[index].sort_custom(func(a: Variant, b: Variant) -> bool:
+			return _off(a.centre(), at) < _off(b.centre(), at))
+		for sq: Variant in posted[index]:
+			var post: Dictionary = his.squads[sq.get_instance_id()]
+			if men < KEPT_MEN and _gets_there(post, _off(sq.centre(), at), his.now):
+				men += _men(sq)
+				post.kept = true
+				his.kept.append(sq)
+				free.erase(sq)
+
+
+## Whether a flag keeps the squads that have their place there: one in front, or one the enemy can drop men on.
+func _keeps_its_men(seat: Dictionary, index: int) -> bool:
+	var at: Vector3 = _flag(seat, index).at
+	return _in_front(seat, index) or seat.cmd._pic(seat.team).bases.keys().any(func(id: int) -> bool:
+		var base: Variant = instance_from_id(id) if is_instance_id_valid(id) else null
+		return base != null and base.team != seat.team and base.built and base.hp > 0.0 \
+			and _off(base.global_position, at) <= DROP_R)
+
+
+## Whether the squad stands at its flag or still comes nearer.
+func _gets_there(post: Dictionary, off: float, now: float) -> bool:
+	if off <= post.get("off", INF) - NEARER_M:
+		post.merge({"off": off, "since": now}, true)
+	return off <= THERE or now - post.since < STILL_S
 
 
 ## Gives posts to those of the squads that are to stand at a flag, and takes them out of `free`. The
 ## game places the rest as ever.
 func place(seat: Dictionary, free: Array) -> void:
 	var his: Dictionary = seat.posts
+	free.append_array(his.kept.filter(func(sq: Variant) -> bool:
+		return is_instance_valid(sq) and not sq.alive().is_empty()))
+	his.kept = []
+	_say_who_is_taken(seat, free)
 	var flags := _held(seat)
 	var posts := {}
 	for sq: Variant in free:
@@ -118,13 +197,41 @@ func place(seat: Dictionary, free: Array) -> void:
 			his.sent += 1
 			print("[fubarfor] %s side %d: a squad of %d with nothing to do goes to flag %s, %.0f m off" % [
 				_clock(his.now), seat.team, _men(sq), one.flag.letter, _off(sq.centre(), one.flag.at)])
-			posts[sq] = {"flag": index, "at": _spot(seat, one, posts.values())}
+			posts[sq] = {"flag": index, "at": _spot(seat, one, posts.values()), "kept": _keeps_its_men(seat, index), "sent": his.now}
 	his.squads = {}
 	for sq: Variant in posts:
 		his.squads[sq.get_instance_id()] = posts[sq]
+		if not posts[sq].has("came") and _off(sq.centre(), _flag(seat, posts[sq].flag).at) <= THERE:
+			posts[sq].came = true
+			his.came += 1
 		seat.cmd._assign(sq, {"at": posts[sq].at, "task": load(COMMANDER).Task.SCREEN, "score": 0.0, "ref": null})
 		free.erase(sq)
 	his.left = free.size()
+
+
+## A squad that its flag was keeping a round ago, and that something else has now.
+func _say_who_is_taken(seat: Dictionary, free: Array) -> void:
+	for id: int in seat.posts.squads:
+		var post: Dictionary = seat.posts.squads[id]
+		var sq: Variant = instance_from_id(id) if is_instance_id_valid(id) else null
+		var flag: Variant = _flag(seat, post.flag)
+		if post.kept and flag.holder == seat.team and sq != null and not sq.alive().is_empty() and not free.has(sq):
+			print("[fubarfor] %s side %d: flag %s was keeping a squad of %d, but it is taken: %s. That is %.0f s after it was sent, %.0f m from the flag" % [
+				_clock(seat.posts.now), seat.team, flag.letter, _men(sq), _job(seat, sq), seat.posts.now - post.sent,
+				_off(sq.centre(), flag.at)])
+
+
+func _job(seat: Dictionary, sq: Variant) -> String:
+	var cmd: Variant = seat.cmd
+	for ops: Array in cmd.ops._ops.values():
+		for op: Dictionary in ops:
+			if op.get("squads", []).has(sq):
+				return "operation %s" % load(OPS).Kind.find_key(op.kind)
+	if cmd.war.is_picket(seat.team, sq):
+		return "guard of a flag"
+	if cmd.war.force.holds_section(sq):
+		return "an attack"
+	return str(load(COMMANDER).Task.find_key(cmd._plan.get(sq.get_instance_id(), {}).get("task", -1)))
 
 
 ## One of those without a post, or else one whose own flag isn't in front or has another rocket.
@@ -148,7 +255,8 @@ func _send_a_rocket(seat: Dictionary, one: Dictionary, posts: Dictionary, others
 	seat.posts.rockets += 1
 	print("[fubarfor] %s side %d: a rocket team with nothing to do goes to flag %s, %.0f m off, where nobody has a rocket" % [
 		_clock(seat.posts.now), seat.team, one.flag.letter, _off(team.centre(), one.flag.at)])
-	posts[team] = {"flag": one.flag.index, "at": _spot(seat, one, posts.values())}
+	posts[team] = {"flag": one.flag.index, "at": _spot(seat, one, posts.values()), "kept": true,
+		"sent": seat.posts.now}
 
 
 ## The flags of his side, the one nearest to the enemy first: {"flag", "enemy", "off"} each, with the place
@@ -201,14 +309,17 @@ func _leave_the_base_its_men(seat: Dictionary, squads: Array, free: Array) -> vo
 		missing -= _men(sq)
 
 
-## The fighting men of his side there, without those who have nothing to do.
+## The fighting men of his side who stay there. So none who have nothing to do, and none of an attack that
+## gathers there or an operation.
 func _there(seat: Dictionary, at: Vector3, free: Array) -> Array:
-	var idle := {}
-	for sq: Variant in free:
+	var cmd: Variant = seat.cmd
+	var others := {}
+	for sq: Variant in free + cmd.game.squads.filter(func(q: Variant) -> bool:
+			return is_instance_valid(q) and (cmd.war.force.holds_section(q) or cmd.ops.holds_squad(q))):
 		for man: Variant in sq.alive():
-			idle[man.body] = true
-	return seat.cmd.game.soldiers.filter(func(s: Variant) -> bool:
-		return is_instance_valid(s) and s.team == seat.team and not s.dead and not idle.has(s) \
+			others[man.body] = true
+	return cmd.game.soldiers.filter(func(s: Variant) -> bool:
+		return is_instance_valid(s) and s.team == seat.team and not s.dead and not others.has(s) \
 			and _fights(s) and _off(s.global_position, at) <= THERE)
 
 

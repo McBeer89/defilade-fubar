@@ -246,7 +246,7 @@ func _to_spare(seat: Dictionary, sq: Variant, at: Vector3) -> Array:
 	return men.slice(1)
 
 
-## Not a squad of the player's, or one that is out for something else: a raid, an ambush, a base to found. Those of a
+## Not a squad of the player's, or one that is out for something else: a raid, a base to found. Those of a
 ## counter-attack may: that is what they came for. A squad on its way to an open flag gets its places from
 ## fubarfor_flags.gd.
 func _may_send(seat: Dictionary, sq: Variant) -> bool:

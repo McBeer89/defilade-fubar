@@ -25,7 +25,6 @@ const SETTINGS := "res://scripts/core/rts_settings.gd"
 const BOTS := "res://scripts/logistics/rts_seat.gd"
 const GENERAL := "res://scripts/logistics/exp_general.gd"
 const ROSTER := "res://scripts/logistics/general_roster.gd"
-const AMBUSH := "user://mods/fubar/fubarfor_ambush.gd"
 const DIGGERS := "res://scripts/logistics/rts_digger.gd"
 
 ## Where each post may go: radians to one side of the way to the enemy, the best first.
@@ -269,7 +268,7 @@ func _next_at_flags(seat: Dictionary, front: Array, now: float) -> void:
 ## middle one, then the nearest to the enemy.
 func _in_front(seat: Dictionary) -> Array:
 	var cmd: Variant = seat.cmd
-	var enemies: Array = load(AMBUSH)._known_bases(seat).values() + [cmd._enemy_ground(seat.team)]
+	var enemies: Array = _known_bases(seat).values() + [cmd._enemy_ground(seat.team)]
 	var held := []
 	for flag: Variant in cmd.net.points.points:
 		if flag.holder == seat.team:
@@ -402,6 +401,19 @@ func _flag_spot(works: Variant, ground: Variant, from: Vector3, ahead: Vector3, 
 	return farther
 
 
+## The enemy's bases he knows of, by their number: seen by his men, told to every general at the start, or found by
+## his helicopter.
+static func _known_bases(seat: Dictionary) -> Dictionary:
+	var picture: Variant = seat.cmd._pic(seat.team)
+	var out := {}
+	for list: Dictionary in [picture.rule_bases, picture.bases, seat.get("strikes", {}).get("found", {})]:
+		for id: int in list:
+			var base: Variant = instance_from_id(id)
+			if base != null and base.team != seat.team and base.hp > 0.0:
+				out[id] = base.global_position
+	return out
+
+
 ## To where the enemies came from here. If that isn't known, towards the nearest enemy base he knows of, or else
 ## their headquarters.
 static func _to_enemy(seat: Dictionary, his: Dictionary, from: Vector3) -> Vector3:
@@ -409,7 +421,7 @@ static func _to_enemy(seat: Dictionary, his: Dictionary, from: Vector3) -> Vecto
 		return his.from.normalized()
 	var to: Vector3 = seat.cmd._enemy_ground(seat.team)
 	var nearest := INF
-	for at: Vector3 in load(AMBUSH)._known_bases(seat).values():
+	for at: Vector3 in _known_bases(seat).values():
 		if _off(at, from) < nearest:
 			nearest = _off(at, from)
 			to = at

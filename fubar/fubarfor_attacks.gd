@@ -16,8 +16,10 @@ extends RefCounted
 ## logs, all bots together, attacks knew of nobody at a flag 24 times, and took it once.
 ##
 ## A squad that knows of any enemy isn't taken into an attack either, and one that was taken stops for
-## it on its way to where the attack gathers. So while he is behind or level on flags, or has just
-## taken something, this asks for the mark there too. A lead he holds as the game would.
+## it on its way to where the attack gathers. So this asks for the mark there too, unless he leads. A lead
+## he holds as the game would, and for the game more flags alone are none: it takes LEAD tickets more as well. In
+## the real matches of 22 to 24 December he was ahead on flags for 235 minutes, and in 61 of them behind on tickets.
+## When he has just taken something, he presses on all the same.
 ##
 ## The game sizes his attacks by the enemies he knows of, and by those he reckons with unseen: as many
 ## as he has bought himself, less those he has seen die. Late in a match that came to nobody at all,
@@ -45,6 +47,7 @@ const SAME_WALK_S := 10.0
 const SEEN_PAD := 6.0
 ## For this long after he has taken something, he presses on.
 const MOMENTUM_S := 120.0
+const LEAD := 8.0
 
 ## The enemies he reckons with besides those he knows of, on the whole map. The game expects a fifth
 ## of them at a flag, a third at a forward base and half at the last base. In the recordings 4 to 8
@@ -117,6 +120,10 @@ func line(seat: Dictionary) -> String:
 	var small := _small(seat)
 	if small != "":
 		out.append(small)
+	var ahead: Dictionary = his.get("ahead", {})
+	if not ahead.is_empty():
+		out.append("ahead on flags: %.1f min behind on tickets, %.1f less than %d ahead, %.1f in the lead" % [
+			ahead.behind / 60.0, ahead.close / 60.0, LEAD, ahead.leads / 60.0])
 	return ", ".join(out)
 
 
@@ -266,8 +273,11 @@ func _gather(seat: Dictionary, now: float) -> int:
 	var groups: Array = force._groups.get(force._k(seat.team), [])
 	if groups.any(func(g: Dictionary) -> bool: return g.phase == kinds.Phase.HOLD):
 		seat.attacks.took_at = now
-	var flags: Array = cmd.war.points_held(seat.team)
-	var presses: bool = flags[0] <= flags[1] or now - seat.attacks.took_at <= MOMENTUM_S
+	var lead := _lead(seat)
+	if lead != "":
+		var ahead: Dictionary = seat.attacks.get_or_add("ahead", {"behind": 0, "close": 0, "leads": 0})
+		ahead[lead] += 1
+	var presses: bool = lead != "leads" or now - seat.attacks.took_at <= MOMENTUM_S
 	var forming := groups.filter(func(g: Dictionary) -> bool: return g.phase == kinds.Phase.FORM and not g.has("answer"))
 	var men := 0
 	for g: Dictionary in forming:
@@ -300,6 +310,23 @@ func _gather(seat: Dictionary, now: float) -> int:
 		if passes or (presses and not guards and free and sq.far_n >= 0):
 			_pass_by(seat, sq, to)
 	return men
+
+
+## "leads" with more flags than the others and, in a match with tickets, LEAD more of them than anybody else.
+## With more flags alone, "behind" or "close" on tickets. Otherwise nothing.
+func _lead(seat: Dictionary) -> String:
+	var flags: Array = seat.cmd.war.points_held(seat.team)
+	if flags[0] <= flags[1]:
+		return ""
+	var supply: Variant = seat.cmd.game.get("supply")
+	var count: Variant = supply.get("rts_conquest") if is_instance_valid(supply) else null
+	if not is_instance_valid(count):
+		return "leads"
+	var more := INF
+	for side: int in count.tickets.size():
+		if side != seat.team:
+			more = minf(more, count.tickets[seat.team] - count.tickets[side])
+	return "leads" if more >= LEAD else "close" if more >= 0.0 else "behind"
 
 
 ## Asks for the game's mark, or for it once more: it lasts for five seconds.

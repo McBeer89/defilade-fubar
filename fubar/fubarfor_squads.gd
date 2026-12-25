@@ -9,7 +9,6 @@ extends RefCounted
 ## and sniper teams. It looks every 8 s and prints a line when somebody joined.
 
 const GENERAL := "res://scripts/logistics/sl_general.gd"
-const WATCH := "res://scripts/logistics/exp_base_watch.gd"
 const SOLDIER := "res://scripts/units/soldier_class.gd"
 
 ## The game joins squads with fewer men than this, and only to squads with at least as many.
@@ -46,7 +45,7 @@ func line(seat: Dictionary) -> String:
 
 
 ## Not a squad with a job of its own: founding or building a base, digging, or an operation of the
-## game's. A base's guards may get men, but they don't leave. Engineers stay by themselves.
+## game's. Engineers stay by themselves.
 func _may_join(sq: Variant, seat: Dictionary) -> bool:
 	var cmd: Variant = seat.cmd
 	if sq.player or sq == cmd._stakes.get(seat.team, {}).get("sq") or sq == cmd.war._work_party.get(seat.team) \
@@ -55,5 +54,4 @@ func _may_join(sq: Variant, seat: Dictionary) -> bool:
 	if sq.alive().size() >= WHOLE:
 		return true
 	var engineer: int = load(SOLDIER).Kind.ENGINEER
-	return not load(WATCH)._keep.get(seat.team, {}).values().has(sq.get_instance_id()) \
-		and not sq.alive().any(func(man: Variant) -> bool: return man.body != null and man.body.cls.kind == engineer)
+	return not sq.alive().any(func(man: Variant) -> bool: return man.body != null and man.body.cls.kind == engineer)

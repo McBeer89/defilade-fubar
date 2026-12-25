@@ -2,7 +2,7 @@
 
 FUBAR is a fan-made AI general for [Defilade](https://store.steampowered.com/app/5246700), built to be a real challenge for players. You pick it in the skirmish menu like any of the game's own bots.
 
-Version 0.1.6, for Defilade v0.1.261 on Windows. Offline skirmish only.
+Version 0.1.16, for Defilade v0.1.261 on Windows. Offline skirmish only.
 
 ## Install
 
@@ -67,9 +67,9 @@ FUBAR is based on DEM. This is what it does differently:
 
 - **Economy:** builds up infantry first and saves for vehicles after that. Refills worn squads and merges the leftovers.
 - **Air defense:** guards its headquarters, front base and helipad with missile teams, to survive an early helicopter rush. Buys anti-air vehicles only while it knows of an enemy helicopter, and spreads them over its bases.
-- **Helicopters:** strikes bases with little or no anti-air, and flies around the anti-air it knows of.
-- **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak. Sends its whole army when the odds are good.
-- **Defense:** puts machine gun posts at its bases and front flags, sends men to a flag or base under attack, and goes to take back what it lost.
+- **Helicopters:** strikes bases where it knows of no missile team, never a headquarters, and flies around the anti-air it knows of.
+- **Attacks:** gathers its men first, goes around known enemies, and calls off an attack when it is too weak or stops getting closer. Sends its whole army when the odds are good, plans another attack while a scouting party is out, and holds back only while it leads on flags and tickets.
+- **Defense:** puts machine gun posts at its bases and front flags, keeps squads on its front flags and on flags an enemy special forces team could drop on, sends men to a flag or base under attack, its ally's too, and goes to take back what it lost.
 - **Tanks:** sends several rocket soldiers at once after an enemy tank, and repairs its own damaged vehicles.
 - **Supply lines:** supply trucks drive on their own, even into an ambush. When FUBAR loses two in quick succession on the same road, it holds the others back, goes after the attacker, and sends one ahead to test the road.
 
@@ -87,6 +87,7 @@ Some of this works today. Bunkers, big raids and quick answers at the rear need 
 
 ## Good to know
 
+- **Team matches:** FUBAR plays team skirmishes such as 2v2 when you are the only person in the match.
 - **Multiplayer:** uninstall FUBAR before you play online, or turn it off in the script extender's menu (F9).
 - **Changes on your PC:** FUBAR's files go to `%APPDATA%\Godot\app_userdata\Defilade\mods\fubar`. Without the script extender, the game's crash reporter (`libsentry.windows.release.x86_64.dll`) is also renamed, and a small loader takes its place. Uninstalling undoes both. Nothing is sent anywhere.
 - **Crash reports are off while that loader is installed**, so the developer doesn't get reports about problems a mod caused. Before you report a bug to them, check that it also happens without FUBAR.
