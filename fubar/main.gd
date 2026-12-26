@@ -15,12 +15,14 @@ func _mod_init(api: Object) -> void:
 	# If the extender was put over our own loader, that one may have started him already. This mod keeps him then,
 	# so that the extender's menu can turn him off.
 	_him = get_tree().get_first_node_in_group(GROUP)
-	if _him != null:
-		return
-	if api.mod_dir != ProjectSettings.globalize_path(HOME):
-		_move_in(api.mod_dir)
-	_him = load(HOME.path_join("fubarfor.gd")).new()
-	add_child(_him)
+	if _him == null:
+		if api.mod_dir != ProjectSettings.globalize_path(HOME):
+			_move_in(api.mod_dir)
+		_him = load(HOME.path_join("fubarfor.gd")).new()
+		add_child(_him)
+	# One that our loader started may be of an older version.
+	if _him.has_method(&"offer"):
+		_him.offer(api)
 
 
 ## Turned off in the extender's menu, or about to be loaded anew.

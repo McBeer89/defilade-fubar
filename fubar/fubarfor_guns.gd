@@ -32,8 +32,8 @@ extends RefCounted
 ## a flag is on its last belt where no supply reaches it. The game parks its first truck behind the most remote gun or flag
 ## that has men, and keeps to it. In simulated matches that was never the gun that had asked, so he tells it which one.
 ##
-## The log also says what his guns hit. Nothing he does depends on that: whether a gun post holds anything off can't be told
-## from the recordings, which don't say who shot whom.
+## The log also says what his guns hit, and at bases apart for those on a trench's edge and those that stand free. Nothing he
+## does depends on that: whether a gun post holds anything off can't be told from the recordings, which don't say who shot whom.
 
 const SETTINGS := "res://scripts/core/rts_settings.gd"
 const BOTS := "res://scripts/logistics/rts_seat.gd"
@@ -115,6 +115,10 @@ const DEAF_MS := 30000
 const LOST_S := 300.0
 ## So long his truck keeps to one gun before he sends it to another. In that time it drives some 600 m.
 const STAY_S := 120.0
+## The two kinds of gun at a base, for the log.
+const EDGE := "on a trench's edge"
+const FREE := "standing free"
+const FELL := "its man fell"
 ## The game tells who fired, from where, to where, and whom it hit.
 const SHOT_SAYS := 4
 
@@ -144,7 +148,7 @@ func run(seat: Dictionary, now: float) -> bool:
 	if first:
 		seat.guns = {"bases": {}, "ordered": 0, "built": 0, "dropped": 0, "flags": {}, "next": 0.0, "why": "", "spent": 0.0,
 			"fire": {}, "sums": {}, "counted": now, "truck": false, "truck_lost": -INF, "truck_next": 0.0, "truck_why": "", "trucks": 0,
-			"truck_at": Vector3.INF, "truck_sent": -INF, "sent": 0}
+			"truck_at": Vector3.INF, "truck_sent": -INF, "sent": 0, "kinds": {}}
 	# Nor are those in a saved match new. And his base on rich ground lies behind his front.
 	var old: bool = first or seat.cmd.economy.match_t(seat.team) <= START_S
 	for base: Variant in seat.cmd.net.fobs:
@@ -204,6 +208,10 @@ func line(seat: Dictionary) -> String:
 				var manned: Array = guns.fire.values().filter(func(his: Dictionary) -> bool: return his.where == where and his.man != null)
 				said.append("supply reaches %d of %d manned guns at flags now, %.0f of the man-minutes so far" % [
 					manned.filter(func(his: Dictionary) -> bool: return his.supplied).size(), manned.size(), sum.supplied / 60.0])
+	for kind: String in guns.get("kinds", {}):
+		var book: Dictionary = guns.kinds[kind]
+		said.append("guns at his bases %s: %d with a man so far, %.1f man-minutes, %d rounds, %d hits, %d men down, %d of those by one gun, %d of its own men fell" % [
+			kind, book.guns.size(), book.s / 60.0, book.rounds, book.hits, book.down, book.guns.values().max(), book.fell])
 	if guns.get("sent", 0) > 0 or guns.get("truck_why", "") != "":
 		said.append("ammunition trucks for them: %d ordered, %d times sent to a gun%s" % [guns.trucks, guns.sent,
 			"" if guns.truck_why == "" else ", none the last time: " + guns.truck_why])
@@ -377,7 +385,7 @@ func _count_fire(seat: Dictionary, now: float) -> void:
 			if not place.is_empty():
 				fire[post.get_instance_id()] = {"post": post, "where": place[0], "name": place[1], "at": post.global_position, "man": null,
 					"id": 0, "since": now, "rounds": 0, "hits": 0, "down": 0, "empty": false, "was_empty": false, "low": false,
-					"supplied": false, "sum": seat.guns.sums.get_or_add(place[0],
+					"supplied": false, "kind": "", "books": [], "sum": seat.guns.sums.get_or_add(place[0],
 						{"s": 0.0, "rounds": 0, "hits": 0, "down": 0, "empty": 0.0, "supplied": 0.0, "empty_supplied": 0.0})}
 				if _told_gun != seat.cmd.game.get_instance_id():
 					_told_gun = seat.cmd.game.get_instance_id()
@@ -390,6 +398,8 @@ func _count_fire(seat: Dictionary, now: float) -> void:
 		if his.id != 0:
 			his.sum.s += passed
 			his.sum.supplied += passed if his.supplied else 0.0
+		for book: Dictionary in his.books:
+			book.s += passed
 		if his.empty:
 			his.sum.empty += passed
 			his.sum.empty_supplied += passed if his.supplied else 0.0
@@ -402,9 +412,13 @@ func _count_fire(seat: Dictionary, now: float) -> void:
 			_say(seat, now, "the gun at %s, at (%.0f, %.0f), is out of ammunition for the first time" % [his.name, his.at.x, his.at.z])
 		if (0 if man == null else man.get_instance_id()) != his.id:
 			_listen_no_more(his)
+			var why := _why_left(his.man, stands)
+			for book: Dictionary in his.books:
+				book.fell += int(why == FELL)
 			if his.rounds > 0:
-				_say(seat, now, "the gun post at %s, at (%.0f, %.0f): %d rounds, %d hits, %d men down in %.0f s, then %s" % [his.name,
-					his.at.x, his.at.z, his.rounds, his.hits, his.down, now - his.since, _why_left(his.man, stands)])
+				_say(seat, now, "the gun post at %s, at (%.0f, %.0f): %d rounds, %d hits, %d men down in %.0f s, then %s" % [
+					his.name + ("" if his.kind == "" else ", " + his.kind), his.at.x, his.at.z, his.rounds, his.hits, his.down,
+					now - his.since, why])
 			his.merge({"man": man, "id": 0, "since": now, "rounds": 0, "hits": 0, "down": 0}, true)
 			if man != null and _knows_shots(man):
 				his.id = man.get_instance_id()
@@ -412,7 +426,27 @@ func _count_fire(seat: Dictionary, now: float) -> void:
 				man.fired.connect(_shot)
 		if not stands:
 			fire.erase(id)
+	_open_books(seat.guns)
 	seat.guns.counted = now
+
+
+## In which books each gun at a base is counted until the next look: all of its kind, and once more while a gun of the other
+## kind at that base has a man too, because only then have both the same enemies before them. The game itself puts a gun on
+## the edge when somebody digs a trench where it stands, so its kind is asked for each time.
+static func _open_books(guns: Dictionary) -> void:
+	var at_base: Array = guns.fire.values().filter(func(his: Dictionary) -> bool:
+		return his.where == "bases" and his.id != 0 and his.post.get("lip") is bool)
+	var both := {}
+	for his: Dictionary in guns.fire.values():
+		his.books = []
+	for his: Dictionary in at_base:
+		his.kind = EDGE if his.post.lip else FREE
+		both.get_or_add(his.name, {})[his.kind] = true
+	for his: Dictionary in at_base:
+		for kind: String in [his.kind] + ([his.kind + " while the other kind there has a man too"] if both[his.name].size() > 1 else []):
+			var book: Dictionary = guns.get_or_add("kinds", {}).get_or_add(kind, {"s": 0.0, "rounds": 0, "hits": 0, "down": 0, "fell": 0, "guns": {}})
+			book.guns.get_or_add(his.post.get_instance_id(), 0)
+			his.books.append(book)
 
 
 ## Not a round left, in the gun or beside it. The game keeps them with the man while one sits there. By names it no longer has,
@@ -532,10 +566,12 @@ func _shot(who: Variant = null, _from: Variant = null, _to: Variant = null, hit:
 	if not is_instance_valid(his.post) or his.post.gunner != who:
 		return
 	var hurt: bool = is_instance_valid(hit) and "downed_t" in hit and hit.team != who.team and (not hit.downed or hit.downed_t == 0.0)
-	for book: Dictionary in [his, his.sum]:
+	for book: Dictionary in [his, his.sum] + his.books:
 		book.rounds += 1
 		book.hits += int(hurt)
 		book.down += int(hurt and hit.downed)
+	for book: Dictionary in his.books:
+		book.guns[his.post.get_instance_id()] += int(hurt and hit.downed)
 
 
 ## A handler that takes fewer values than the game sends would be a script error at every shot.
@@ -553,7 +589,7 @@ func _knows_shots(man: Variant) -> bool:
 static func _why_left(man: Variant, stands: bool) -> String:
 	if not stands:
 		return "the post was gone"
-	return "its man left" if is_instance_valid(man) and not man.dead and not man.downed else "its man fell"
+	return "its man left" if is_instance_valid(man) and not man.dead and not man.downed else FELL
 
 
 ## ["flags" or "bases", its name for the log] of one of his posts, or [] if it isn't his.
