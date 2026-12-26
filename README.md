@@ -16,15 +16,15 @@ To update, repeat steps 1 and 2 with the new version.
 
 If Windows warns about an unsigned download, choose **More info > Run anyway**. You can read `FUBAR.cmd` in Notepad.
 
-With the Defilade Script Extender, `FUBAR.cmd` installs FUBAR as one of its mods. If you add the extender later, install FUBAR again.
+FUBAR doesn't need the Defilade Script Extender. With it, `FUBAR.cmd` installs FUBAR as one of its mods, and you get FUBAR's settings. If you add the extender later, install FUBAR again.
 
 To add it to the extender by hand, unzip [FUBAR-DefiladeSE.zip](https://github.com/McBeer89/defilade-fubar/releases/latest/download/FUBAR-DefiladeSE.zip) into the `mods` folder in the game's folder. To uninstall it, delete `mods\fubar`. [Nexus Mods](https://www.nexusmods.com/defilade/mods/247) has the same file.
 
 ## Settings
 
-With the Defilade Script Extender, press **F9** and click **FUBAR**.
+Only with the Defilade Script Extender: press **F9** and click **FUBAR**.
 
-- **Enemy bot:** who you play against. **Last picked** remembers your choice after a restart.
+- **Enemy bot:** the default enemy bot in skirmish. **Last picked** keeps your last choice.
 - **Foot Soldier commander:** who leads your side while you're a soldier: FUBAR or one of the game's bots, except GAMBIT.
 - **My side as spectator:** who plays your side in **WATCH THE AI PLAY**.
 
@@ -75,7 +75,7 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition).
 - **Opening:** sends pairs of soldiers to open flags.
 - **Economy:** infantry first, then vehicles. Refills worn squads and merges leftovers.
 - **Air defense:** keeps missile teams at its headquarters, front base and helipad. Buys anti-air vehicles only against helicopters it knows of.
-- **Helicopters:** strikes bases with no known missile team, never a headquarters. Avoids known anti-air.
+- **Helicopters:** strikes bases with no known missile team. Headquarters start with a missile soldier, so it leaves them alone. Avoids known anti-air.
 - **Attacks:** gathers first, goes around known enemies, and sends the whole army when the odds are good. Calls off attacks that are too weak or stall.
 - **Defense:** builds machine gun posts at bases and front flags, trenches at front bases, and bunkers when it has supply to spare. Gunners stay at their guns. Keeps squads on its front flags, helps flags and bases under attack, its ally's too, and retakes lost bases.
 - **Tanks:** hunts enemy tanks with several rocket soldiers at once. Repairs its own vehicles.
