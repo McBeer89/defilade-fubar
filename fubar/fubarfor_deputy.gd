@@ -8,8 +8,11 @@ extends RefCounted
 ##
 ## fubarfor.gd calls look() every frame, and paused() when the game stops or goes on. The game saves in a pause, and
 ## for that long nobody sits in your seat: loaded, a match is yours to command.
+##
+## A setting (fubarfor_choices.gd) can give the seat to one of the game's own bots instead.
 
 const MOD := ^"FootSoldierRuntime"
+const HIM := "experimental_fubarfor"
 const COPY_OF := "experimental_dem"
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"
 const ROSTER := "res://scripts/logistics/general_roster.gd"
@@ -27,6 +30,9 @@ const SAY_AFTER_S := 6.5
 const SAY_IN_FLIGHT_S := 8.5
 const SAY_S := 5.0
 
+## Who leads your seat the next time you become a soldier: FUBAR, or one of the game's bots by its id.
+var leader := HIM
+
 ## The general in your seat, or null. In a pause he is there, but not in the match.
 var cmd: Node = null
 ## The seat as fubarfor.gd lists it.
@@ -37,6 +43,9 @@ var _team := -1
 var _force := -1
 var _key := -1
 var _sits := false
+## The bot the game has down for your seat, and whether FUBAR has taken it from there.
+var _bot := COPY_OF
+var _his_seat := true
 ## Whether the side has seats of its own without him, as beside a bot, and whether two bots share it.
 var _had_seats := false
 var _was_shared := false
@@ -48,6 +57,8 @@ var _sheet: Variant = null
 var _say_in := 0.0
 ## Whether you were in the mod's free camera a frame ago.
 var _flew := false
+## The match that isn't down as a watched one for as long as this pause lasts, or null.
+var _unmarked: Node = null
 
 
 ## Every frame: he comes when the mod hands your side over, and goes when you take it back. A script error in here (an
@@ -75,7 +86,7 @@ func look(him: Node, delta: float) -> bool:
 	if _say_in > 0.0:
 		_say_in -= delta
 		if _say_in <= 0.0 and mod.has_method(&"say"):
-			mod.say("FUBAR leads your side", SAY_S)
+			mod.say("%s in command" % _name(), SAY_S)
 	return true
 
 
@@ -89,7 +100,7 @@ func _stay_in_flight(mod: Node) -> void:
 		_mark()
 		if mod.ai_on:
 			_say_in = SAY_IN_FLIGHT_S
-			print("[fubarfor] side %d seat %d stays his while you use the free camera" % [_team, _force])
+			print("[fubarfor] side %d seat %d: %s stays in command, free camera" % [_team, _force, _name()])
 	_flew = flies
 
 
@@ -101,26 +112,38 @@ func _hands_over(mod: Node) -> bool:
 	return not is_instance_valid(rooms) or rooms.get("in_play") != true
 
 
+func _name() -> String:
+	return "FUBAR" if _his_seat else load(BOTS).word(_bot)
+
+
 ## Only in a match that FUBAR may play in, and only in a seat that is a person's.
-func _begin(him: Node, mod: Node) -> bool:
-	var game: Variant = mod.get("game")
+func _may_be_led(him: Node, game: Variant) -> bool:
 	if not is_instance_valid(game) or not is_instance_valid(game.rts_commander) or game.match_over or not him._allowed(game):
-		return true
+		return false
 	var session: Variant = load(NET).session
-	if session == null or game.player_team >= session.ai_forces.size() \
-			or not load(BOTS).person(game, game.player_team, game.player_force):
+	return session != null and game.player_team < session.ai_forces.size() \
+		and load(BOTS).person(game, game.player_team, game.player_force)
+
+
+## False if he can't take the seat for a reason that won't go away.
+func _begin(him: Node, mod: Node) -> bool:
+	if not _may_be_led(him, mod.get("game")):
 		return true
+	var game: Node = mod.game
 	_game = game
 	_team = game.player_team
 	_force = game.player_force
 	_key = load(BOTS).key(_team, _force)
 	_had_seats = load(BOTS).sides.has(_team)
 	_was_shared = load(BOTS)._shared.has(_team)
+	# A bot that the game no longer has can't lead anybody.
+	_his_seat = leader == HIM or load(BOTS).known(leader) == ""
+	_bot = COPY_OF if _his_seat else leader
 	cmd = load(COMMANDER).new()
 	cmd.name = "RtsSeat_you"
 	cmd.seat_team = _team
 	cmd.seat_force = _force
-	cmd.seat_id = COPY_OF
+	cmd.seat_id = _bot
 	_sit()
 	cmd.setup(game)
 	# His clock would begin now, and he would open the match a second time.
@@ -128,47 +151,60 @@ func _begin(him: Node, mod: Node) -> bool:
 	for one: Dictionary in him._seats():
 		if is_same(one.cmd, cmd):
 			seat = one
-	if not seat.is_empty():
+	if not seat.is_empty() and _his_seat:
 		him._take(seat)
-	if not him._held.any(_is_his):
+	if seat.is_empty() or (_his_seat and not him._held.any(_is_his)):
 		_leave()
 		return false
 	_say_in = SAY_AFTER_S
-	print("[fubarfor] side %d seat %d is yours: he leads it while you fight as a soldier" % [_team, _force])
+	print("[fubarfor] side %d seat %d: %s in command" % [_team, _force, _name()])
 	return true
 
 
 ## You command again, or he may no longer play.
 func end(him: Node) -> void:
+	# When the game closes, the extender turns him off after he has left the tree. Nothing is saved any more then.
+	_mark_again(him.get_tree().root.get_node_or_null(MOD) if him.is_inside_tree() else null)
 	if cmd == null:
 		_forget()
 		return
 	if not _sits:
 		_sit()
-	load(BOTS).begin(cmd)
-	for part: String in him._parts:
-		him._part_gives_back(part, seat)
-	load(BOTS).end()
+	if _his_seat:
+		load(BOTS).begin(cmd)
+		for part: String in him._parts:
+			him._part_gives_back(part, seat)
+		load(BOTS).end()
 	him._held = him._held.filter(func(his: Dictionary) -> bool: return not _is_his(his))
 	_leave()
-	print("[fubarfor] side %d seat %d is yours to command again" % [_team, _force])
+	print("[fubarfor] side %d seat %d: you are in command" % [_team, _force])
 
 
 func paused(him: Node, stopped: bool) -> void:
+	var mod := him.get_tree().root.get_node_or_null(MOD)
+	if not stopped:
+		_mark_again(mod)
 	if cmd == null or not is_instance_valid(_game) or not is_instance_valid(cmd) or stopped != _sits:
 		return
 	if stopped:
 		_get_up()
-		# The mod has you down as a spectator. A match saved like that would take you for one after loading it.
-		_game.cfg.spectator = false
+		# The mod has you down as a spectator for as long as a general leads your side. A match saved like that would take
+		# you for one after loading it.
+		if _game.cfg.spectator:
+			_game.cfg.spectator = false
+			_unmarked = _game
 		return
-	# Not if you took command in the pause.
-	if _hands_over(him.get_tree().root.get_node_or_null(MOD)):
-		_game.cfg.spectator = true
 	_sit()
 	# A seat whose general is out of the match counts as lost after a second.
-	if not him._held.any(_is_his):
+	if _his_seat and not him._held.any(_is_his):
 		him._held.append(seat)
+
+
+## Not if you took command in the pause.
+func _mark_again(mod: Node) -> void:
+	if is_instance_valid(_unmarked) and _hands_over(mod):
+		_unmarked.cfg.spectator = true
+	_unmarked = null
 
 
 func _is_his(held: Dictionary) -> bool:
@@ -186,7 +222,7 @@ func _sit() -> void:
 	_supply_side = load(SUPPLY)._shell_team
 	if _game.cfg.teams == 2:
 		load(SUPPLY)._shell_team = 1 - _team
-	bots.bots.get_or_add(_team, {})[_force] = COPY_OF
+	bots.bots.get_or_add(_team, {})[_force] = _bot
 	bots.sides[_team] = true
 	if _entry != null:
 		load(ROSTER)._seated[_key] = _entry

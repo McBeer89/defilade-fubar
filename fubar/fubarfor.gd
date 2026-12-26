@@ -11,6 +11,7 @@ extends Node
 ## - While he plays, it runs his army better than DEM does (see "His army"), with the help of
 ##   his other parts: a script each, beside this one (PARTS).
 ## With the mod Foot Soldier he also leads your own seat while you fight as a soldier (DEPUTY).
+## Under the script extender the player has a few settings (CHOICES).
 ##
 ## The game only accepts the bots on its own fixed list. So the game itself still has DEM
 ## down for his seats, and this file remembers which ones are his (PICKS). A match you play
@@ -27,7 +28,7 @@ extends Node
 ## It also prints one line a minute for every seat, tagged [fubarfor].
 
 ## The public installer shows this too. Raise it with every version that goes out.
-const VERSION := "0.1.33"
+const VERSION := "0.1.36"
 ## Saved matches have his id, so that keeps the name he had first, and so do the files.
 const ID := "experimental_fubarfor"
 const TITLE := "FUBAR"
@@ -69,6 +70,8 @@ const PARTS: Array[String] = ["fubarfor_strikes", "fubarfor_antiair", "fubarfor_
 	"fubarfor_stuck", "fubarfor_guards", "fubarfor_rescue", "fubarfor_alarm", "fubarfor_guns", "fubarfor_works", "fubarfor_squads",
 	"fubarfor_diggers", "fubarfor_plan", "fubarfor_vehicles", "fubarfor_hold"]
 const DEPUTY := PARTS_DIR + "fubarfor_deputy.gd"
+const CHOICES := PARTS_DIR + "fubarfor_choices.gd"
+const TUNED := PARTS_DIR + "fubarfor_tuned.gd"
 ## After so many ms his turn stops, and goes on in the next frame. In one piece it would hold the game up for 15 to
 ## 20 ms every second, and twice that with a second FUBAR in the match. No step is cut in two. Those up to TOGETHER stay
 ## in one frame, because two of them set the same dial, and the game could buy in between.
@@ -148,6 +151,10 @@ var _off := {}
 var _parts := {}
 ## Puts him in your seat while you fight as a soldier.
 var _deputy: Object = null
+## The player's settings in the script extender's menu.
+var _choices: Object = null
+## Says in the log whether the game still gives him the numbers he was tuned on.
+var _tuned: Object = null
 
 
 func _ready() -> void:
@@ -178,6 +185,14 @@ func _load_parts() -> void:
 		if made != null:
 			_parts[part] = made
 	_deputy = _load_part(DEPUTY)
+	_choices = _load_part(CHOICES)
+	_tuned = _load_part(TUNED)
+
+
+## The script extender's menu can have lines of his. Without the extender nobody calls this.
+func offer(api: Object) -> void:
+	if _choices != null:
+		_choices.offer(self, api)
 
 
 func _load_part(path: String) -> Object:
@@ -228,6 +243,8 @@ func _on_node_added(n: Node) -> void:
 		return
 	if s.resource_path == MENU:
 		_menu = n
+		if _choices != null:
+			_choices.menu_up(n)
 	elif s.resource_path == COMMANDER:
 		_commanders = _commanders.filter(_is_live)
 		if not _commanders.has(n):
@@ -239,6 +256,8 @@ func _on_node_added(n: Node) -> void:
 			_wanted = []
 			_plan_match()
 			_take_seats.call_deferred()
+			if _choices != null:
+				_choices.match_up()
 
 
 func _on_tick() -> void:
@@ -336,6 +355,8 @@ func _read_menu() -> void:
 	_menu_stale = false
 	if not _menu_open():
 		return
+	if _choices != null:
+		_choices.look()
 	var rows := _rows()
 	if rows.is_empty():
 		_show_summary()
@@ -459,6 +480,8 @@ func _save_picks() -> void:
 		push_error("[fubarfor] can't save his seats to %s: %s" % [PICKS, error_string(FileAccess.get_open_error())])
 		return
 	f.store_string(JSON.stringify({"seats": _words, "his": _his}))
+	if _choices != null:
+		_choices.picked()
 
 
 func _load_picks() -> void:
@@ -477,10 +500,12 @@ func _load_picks() -> void:
 ## of him stay one general with both headquarters, as two ECHELONs do: split, they were weaker.
 func _plan_match() -> void:
 	_load_picks()
-	# No session means no bot seats: the campaign, say.
-	if _his.is_empty() or load(NET).session == null:
-		return
 	var game: Variant = _commanders[-1].get_parent()
+	if _choices != null:
+		_choices.match_begins(game)
+	# No session means no bot seats: the campaign, say.
+	if (_his.is_empty() and (_choices == null or not _choices.his_mine)) or load(NET).session == null:
+		return
 	if not _allowed(game):
 		print("[fubarfor] staying out of this match: %s" % _why)
 		return
@@ -490,18 +515,20 @@ func _plan_match() -> void:
 	var seats: Array = session.seat_bots.keys().filter(func(s: String) -> bool: return session.seat_place.has(s))
 	seats.sort_custom(func(a: String, b: String) -> bool:
 		return [places.seat_side(a), places.seat_place(a)] < [places.seat_side(b), places.seat_place(b)])
-	if not Array(session.human_sides).has(true):
+	var by_side := {}
+	if not Array(session.human_sides).has(true) and not seats.is_empty():
 		# The menu's page leaves out the first seat: it's yours. When you only watch, a bot has it.
-		seats.pop_front()
+		var yours: String = seats.pop_front()
+		if _choices != null and _choices.his_to_watch(yours, session.seat_bots[yours]):
+			by_side[places.seat_side(yours)] = [int(session.seat_place[yours])]
 	var here := seats.map(func(s: String) -> String: return bots.word(session.seat_bots[s]))
 	var picked := _words.filter(func(w: String) -> bool: return w != NOBODY)
-	if here != picked:
-		print("[fubarfor] staying out of this match: its bots are %s, and he was picked among %s" % [here, picked])
-		return
-	var by_side := {}
+	if here != picked and not _his.is_empty():
+		print("[fubarfor] %s: its bots are %s, and he was picked among %s" % [
+			"staying out of this match" if by_side.is_empty() else "he plays only your seat in this match", here, picked])
 	var nth := 0
 	for i in _words.size():
-		if _words[i] == NOBODY:
+		if _words[i] == NOBODY or here != picked:
 			continue
 		if _his.has(i):
 			by_side.get_or_add(places.seat_side(seats[nth]), []).append(int(session.seat_place[seats[nth]]))
@@ -525,6 +552,8 @@ func _take_seats() -> void:
 		if _wanted.has([seat.team, seat.force]) and seat.entry.id == COPY_OF:
 			_wanted.erase([seat.team, seat.force])
 			_take(seat)
+			if _tuned != null:
+				_tuned.look(self, seat)
 	if _looks_left == 0 and not _wanted.is_empty():
 		print("[fubarfor] no DEM turned up in his seat (side, seat): %s" % [_wanted])
 		_wanted = []
@@ -538,6 +567,8 @@ func _resume_seats() -> void:
 		if seat.entry.id == ID and not held.has(seat.key):
 			_wanted.erase([seat.team, seat.force])
 			_resume(seat)
+			if _choices != null:
+				_choices.resumed(seat)
 
 
 ## Every seated general in the running match, the game's own order kept.

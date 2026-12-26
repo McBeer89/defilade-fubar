@@ -1,9 +1,9 @@
 {
 	"id": "fubar",
-	"name": "FUBAR, one more general",
+	"name": "FUBAR",
 	"short_name": "FUBAR",
-	"version": "0.1.33",
+	"version": "0.1.36",
 	"author": "McBeer89",
-	"description": "One more bot for your skirmishes. It is based on DEM, but plays under fog of war, with many of DEM's weaknesses fixed and goals of its own. To use it: SKIRMISH RTS > Seats, then click a seat's bot until it says FUBAR. Offline only.",
+	"description": "An AI general for offline skirmish. It plays under fog of war, pays for everything like you do, and changes its plan with the match. Pick it under SKIRMISH RTS > Seats. Offline only.",
 	"entry": "main.gd"
 }
