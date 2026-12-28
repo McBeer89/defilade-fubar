@@ -8,11 +8,11 @@ extends RefCounted
 ## minutes 10 to 20 there, 4 of 5 bases away from the headquarters had no missile man within 170 m,
 ## and 3 of 4 headquarters had one.
 ##
-## So a helicopter with its rockets on board flies at a base he knows of, near ones sooner than far. It
-## goes round one side where he knows of fewer enemies than on the straight way, and of fewer of their
-## bases, as that player did. It stays away from the anti-air he knows of. Its way home is chosen like
-## that too. The game would bring it back straight: that is how his first one was shot down, over the
-## next base. Once it has turned for its pad, or while no base has a way in, the game has it: it may
+## So a helicopter with its rockets on board flies at a base he knows of, near ones sooner than far, and one on a
+## rich place sooner than one on plain ground. It goes round one side where he knows of fewer enemies than on the
+## straight way, and of fewer of their bases, as that player did. It stays away from the anti-air he knows of. Its
+## way home is chosen like that too. The game would bring it back straight: that is how his first one was shot down,
+## over the next base. Once it has turned for its pad, or while no base has a way in, the game has it: it may
 ## support an attack meanwhile.
 ##
 ## Never at a headquarters: missile men guard it from the start, and one flight isn't enough for it. In the
@@ -24,15 +24,19 @@ extends RefCounted
 ## shows the bases that their side's vehicles and helicopters pass, so he remembers those as well. In 8 of 9
 ## recordings he knew of one besides the headquarters by 13:06, before his first helicopter was there.
 ##
-## The game would also send one that stands idle to look at the enemy base furthest back, as soon as he has seen a
-## marksman, say, because then there must be a research block. It flies straight there and right over the base, whatever
-## anti-air he knows of. At least 7 of the 10 helicopters that bots lost in the recordings were on such a flight, and two
-## more came home with 35% and 5% of their health. So his never go.
+## GAMBIT has a rule of his own for his helicopters (gambit_wings.gd): whoever comes onto his ground, the flag he
+## attacks, and a lone vehicle, in that order. All of that comes first. But he keeps them away from enemy bases, and in
+## between they have no orders: that is when one flies here.
+##
+## Before each of those flights, and in every second of it, he looks for anti-air on the straight way. But the game's
+## generals count on 240 m for any anti-air vehicle, and RED's hits out to 260. On 26 December one flew at a tank to
+## about that distance, and was shot down. So he gets the real reach from here, in the list he keeps of what his
+## helicopters have seen themselves. And once one turns for home he looks no more: it flies round from here as well.
 ##
 ## On its way to a point it looks for no targets. By itself it turns to any vehicle or group of men within 200 m, and
 ## fires its rockets at them. It needs nearly all of them for one base, and a new load costs 400.
 ##
-## While one is under way, the game has it down as looking at a place, and leaves it alone. A hurt or
+## While one is under way, the game has it down as called back and as looking at a place, and leaves it alone. A hurt or
 ## an empty one turns for its pad by itself, so while it flies round on its way home, it has none. The
 ## game saves only while it is paused, so both go back when the game stops, and again when it goes on.
 
@@ -70,6 +74,8 @@ const BASE_NEAR := 150.0
 ## A way round is up to 494 m longer, so he never flies past a single one that he can go round.
 const BASE_COSTS := 500.0
 const ANTI_AIR_COSTS := 1000.0
+## And up to so much more, the nearer the way comes to it. If he can't get out of its reach, he still doesn't fly over it.
+const NEARER_COSTS := 3000.0
 ## It turns for the next leg this near to the point it flies to, and doesn't turn back any more this
 ## near to the base.
 const THERE := 70.0
@@ -88,34 +94,47 @@ const LONGEST_S := 180.0
 const HOME_S := 60.0
 ## The game looks for a target when this runs out. It is set again every second.
 const NO_TARGET_S := 2.0
-## How much the game's generals, DEM among them, like to have a look at a base. At 0 nobody is sent.
-const LOOKS := 1.0
-## How much they like an air assault. From 1 on, the game gets a general with an attack helicopter a Black Hawk, too, for
-## a helipad that stands empty. He carries no men by air: the only one he ever had cost him 1,287 supply and never
-## flew. At 0 the game orders another attack helicopter there, when fubarfor_air.gd lets it.
-const LIFTS := 1.0
+const WINGS := "res://scripts/logistics/gambit_wings.gd"
+const ARMS := "res://scripts/logistics/gambit_arms.gd"
+const VEHICLE := "res://scripts/vehicles/vehicle.gd"
+const FACILITY := "res://scripts/logistics/facility.gd"
+const FACTION := "res://scripts/core/faction.gd"
+const SAM_HULL := "res://scripts/vehicles/sam_hull.gd"
+## He stays this much further away from an anti-air vehicle than it reaches, in metres: it moves about its place, and he
+## only knows where it was seen.
+const BEYOND := 20.0
+## What his rows in GAMBIT's list begin with.
+const OURS := "fubar"
 
 ## His seats, for paused().
 var _seats := {}
+## Whether the game's rule for helicopters is the one we know, or null before the first look.
+var _is_known: Variant = null
+## The same for the reach of anti-air vehicles.
+var _says_reach: Variant = null
+## And for the place a helicopter flies to.
+var _says_goal: Variant = null
+## And for what a truck's load is worth at a place.
+var _says_worth: Variant = null
 
 
 func run(seat: Dictionary, now: float) -> bool:
 	var air: Variant = seat.cmd.air
 	if air == null:
 		return true
+	if not _fits(air):
+		return true
 	if not seat.has("strikes"):
 		# In "last", for each of his helicopters: the flight it is on or flies home from, or an empty one.
 		seat.strikes = {"flights": {}, "last": {}, "wary": {}, "damaged": {}, "loading": {}, "vain": 0, "rest": 0.0, "now": [],
-			"open": false, "flown": 0, "fallen": {}, "lost": 0, "found": {}, "told": {}}
+			"flown": 0, "fallen": {}, "lost": 0, "found": {}, "told": {}}
 		_seats[seat.key] = seat
 	var his: Dictionary = seat.strikes
+	_no_hinds(seat, now)
 	var alive := {}
-	_have_likings(seat, 0.0, 0.0)
-	# One that the game had asked for before, say in a match saved with an older build.
-	air._look.erase(seat.team)
 	_tell_who_fired(seat)
 	_look_out(seat, now)
-	his.open = _is_open(seat, now)
+	_tell_gambit(seat)
 	his.now = []
 	for v: Variant in _helicopters(seat):
 		var id: int = v.get_instance_id()
@@ -130,16 +149,28 @@ func run(seat: Dictionary, now: float) -> bool:
 		else:
 			if not his.last.has(id) or not v.heli.airborne():
 				his.last[id] = {}
-			his.now.append(_send(seat, v, now))
+			his.now.append("on its way home" if _goes_round(seat, v, now) else _send(seat, v, now))
 	for id: int in his.last.keys().filter(func(one: int) -> bool: return not alive.has(one)):
 		_lost(seat, id, now)
 	return true
 
 
+## Whether GAMBIT's rule for helicopters is there in the shape we know. Without it they would get two orders at a time.
+func _fits(air: Variant) -> bool:
+	if _is_known == null:
+		_is_known = "_held" in air and "_looking" in air and ResourceLoader.exists(WINGS) and load(WINGS).get_script_method_list().any(
+			func(method: Dictionary) -> bool: return method.name == "_mine" and method.args.size() == 1)
+		if not _is_known:
+			print("[fubarfor] an update changed the rule for GAMBIT's helicopters: no strikes at enemy bases")
+	return _is_known
+
+
 func line(seat: Dictionary) -> String:
 	var his: Dictionary = seat.get("strikes", {})
-	if his.is_empty() or (his.flown + his.lost == 0 and his.now.is_empty()):
+	if his.is_empty():
 		return ""
+	if his.flown + his.lost == 0 and his.now.is_empty():
+		return "helicopter strikes: no helicopter yet"
 	return "helicopter strikes: %d flown, %d bases destroyed, %d helicopters lost, %d bases found; now: %s" % [his.flown,
 		his.fallen.size(), his.lost, his.found.size(), ", ".join(his.now) if not his.now.is_empty() else "no helicopter"]
 
@@ -148,41 +179,76 @@ func paused(stopped: bool) -> void:
 	for seat: Dictionary in _seats.values():
 		if not is_instance_valid(seat.cmd):
 			continue
+		# It is back a second after the match goes on.
+		_forget(seat)
 		for id: int in seat.strikes.flights:
 			var flight: Dictionary = seat.strikes.flights[id]
 			if stopped:
-				seat.cmd.air._looking.erase(id)
+				_release(seat, id)
 				_give_pad(seat, id, flight)
 			else:
-				seat.cmd.air._looking[id] = flight.at
+				_claim(seat, id, flight)
 				if flight.has("pad") and is_instance_id_valid(id):
 					instance_from_id(id).heli.pad = Vector3.INF
 
 
-## DEM's helicopters are the game's.
+## A helicopter of GAMBIT's is his own again.
 func give_back(seat: Dictionary) -> void:
 	var flights: Dictionary = seat.get("strikes", {}).get("flights", {})
+	_forget(seat)
 	for id: int in flights:
-		seat.cmd.air._looking.erase(id)
+		_release(seat, id)
 		_give_pad(seat, id, flights[id])
-	_have_likings(seat, LOOKS, LIFTS)
+		# Its order still takes it to the turn, and there it would stay.
+		if flights[id].has("pad") and is_instance_id_valid(id) and not instance_from_id(id).dead:
+			instance_from_id(id).order_to(instance_from_id(id).heli.pad)
 	seat.erase("strikes")
 	_seats.erase(seat.key)
 
 
-## In his own settings and in the copy that the game plays by.
-func _have_likings(seat: Dictionary, looks: float, lifts: float) -> void:
-	for settings: Variant in [seat.cmd.generals[seat.team], seat.cmd.effective(seat.team)]:
-		settings.op_recon = looks
-		settings.plan_air = lifts
+## While the game has it down as called back, GAMBIT's own rule for helicopters leaves it alone, for a minute. As on
+## its way to look at a place, the game doesn't count it as free for anything else either.
+func _claim(seat: Dictionary, id: int, flight: Dictionary) -> void:
+	seat.cmd.air._held[id] = seat.cmd.air._now()
+	seat.cmd.air._looking[id] = flight.at
 
 
-## Whether he knows of a base with a way in from his first one. fubarfor_air.gd buys the first
-## helicopter only then.
-func _is_open(seat: Dictionary, now: float) -> bool:
-	var homes: Array = seat.cmd.air.task()._bases(seat.team)
-	return now >= seat.strikes.rest and not homes.is_empty() and _targets(seat, homes[0][0], now).any(
-		func(base: Variant) -> bool: return not _way_in(seat, homes[0][0], base.global_position).is_empty())
+func _release(seat: Dictionary, id: int) -> void:
+	seat.cmd.air._held.erase(id)
+	seat.cmd.air._looking.erase(id)
+
+
+## RED's GAMBIT only ever buys a Hind, whose 16 rockets are too few for a base. The KA-52 has 40 of the same, so FUBAR
+## gets that one instead, if it costs no more. It has no gun and carries nobody.
+static func aircraft(cmd: Variant, team: int, unit: int) -> int:
+	var kinds: Dictionary = load(VEHICLE).Kind
+	var helipad: int = load(FACILITY).Kind.HELIPAD
+	if unit != kinds.HIND or not load(FACTION).fields(cmd.game.faction_of(team), kinds.KA52) \
+			or cmd._unit_cost(helipad, kinds.KA52, team) > cmd._unit_cost(helipad, unit, team):
+		return unit
+	return kinds.KA52
+
+
+## GAMBIT orders Hinds, so the one on order is swapped. In your seat it can be yours, and then it stays one: only
+## GAMBIT's own orders are in his count.
+func _no_hinds(seat: Dictionary, now: float) -> void:
+	var arms: Script = load(ARMS)
+	var ordered: int = arms.bought.get(seat.team, {}).get("gunship", 0) if "bought" in arms else 0
+	var before: int = seat.strikes.get("ordered", ordered)
+	seat.strikes.ordered = ordered
+	if seat.cmd.name == &"RtsSeat_you" and ordered <= before:
+		return
+	# Beside a KA-52, a Hind on order is for carrying men (fubarfor_lift.gd).
+	if _helicopters(seat).any(func(v: Variant) -> bool: return v.kind == load(VEHICLE).Kind.KA52):
+		return
+	for pad: Variant in seat.cmd.net.facilities:
+		if not _owns(seat, pad) or pad.kind != load(FACILITY).Kind.HELIPAD:
+			continue
+		for i: int in pad.queue.size():
+			var unit := aircraft(seat.cmd, seat.team, pad.queue[i])
+			if unit != pad.queue[i]:
+				pad.queue[i] = unit
+				_say(seat, now, "the Hind on order becomes a KA-52")
 
 
 ## His attack helicopters. One with a gun in its door is for carrying men.
@@ -229,7 +295,6 @@ func _look_out(seat: Dictionary, now: float) -> void:
 func _send(seat: Dictionary, v: Variant, now: float) -> String:
 	if v.heli.rockets_max < LEAST_ROCKETS:
 		return "too few rockets for a base"
-	var tasks: Variant = seat.cmd.air.task()
 	# It takes on flares with the rockets. With its last ones gone, at the second missile, it turns for home.
 	var is_loaded: bool = v.heli.rockets >= v.heli.rockets_max * LOADED and v.heli.flares >= v.heli.FLARE_SALVOS
 	var bases := _targets(seat, v.global_position, now)
@@ -239,8 +304,6 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 		return "no base to strike"
 	if not is_loaded and not _is_loading(seat, v, now):
 		return "gets no rockets"
-	if _is_needed_at_home(seat, v):
-		return "needed at his own bases"
 	var goal: Variant = null
 	var way: Array[Vector3] = []
 	for base: Variant in bases:
@@ -251,13 +314,11 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 				break
 	if goal == null:
 		return "no way in"
-	# The game gives it no other task for four seconds after this. So it stays for the strike, also
-	# while it takes on rockets.
-	tasks._gap[v.get_instance_id()] = tasks._now()
 	if not is_loaded:
 		return "takes on rockets, %d of %d" % [v.heli.rockets, v.heli.rockets_max]
-	if not tasks.can_task(v):
-		return _busy(seat, v)
+	var why := _busy(seat, v)
+	if why != "":
+		return why
 	var flight := {"base": goal.get_instance_id(), "at": goal.global_position, "way": way, "since": now, "hp": goal.hp,
 		"low": seat.strikes.damaged.get(goal.get_instance_id(), goal.hp)}
 	if not _fly_on(seat, v, flight):
@@ -266,36 +327,42 @@ func _send(seat: Dictionary, v: Variant, now: float) -> String:
 	seat.strikes.flights[v.get_instance_id()] = flight
 	seat.strikes.last[v.get_instance_id()] = flight
 	seat.strikes.flown += 1
-	# The game leaves a helicopter alone that is on its way to look at a place, until it gets there.
-	# This one stops short of it.
-	seat.cmd.air._looking[v.get_instance_id()] = flight.at
+	_claim(seat, v.get_instance_id(), flight)
 	_say(seat, now, "his helicopter sets out against the enemy base at (%.0f, %.0f), %s" % [flight.at.x, flight.at.z,
 		"straight" if way.size() == 1 else "round by (%.0f, %.0f)" % [way[0].x, way[0].z]])
 	return "sets out"
 
 
-## What keeps a loaded one from a task, in the order in which the game asks. On 23 December one stood on its pad for
-## eight minutes, whole and loaded and with a base to go for, and nothing said why.
+## What keeps a loaded one from a strike, or nothing.
 func _busy(seat: Dictionary, v: Variant) -> String:
 	var heli: Variant = v.heli
-	var air: Variant = seat.cmd.air
 	var id: int = v.get_instance_id()
-	if heli.damaged() or v.hp < v.max_hp() * heli.HURT_HOME:
+	var his: Dictionary = load(WINGS)._mine(seat.team)
+	if heli.down() or heli.damaged() or v.hp < v.max_hp() * heli.HURT_HOME:
 		return "hurt"
-	if heli.held:
-		return "busy: the game keeps it on the ground"
+	if his.fly.has(id) or his.last.has(id):
+		return "flies for GAMBIT"
+	var why := _is_taken(seat, v)
+	if why != "":
+		return why
+	if heli.has_orders():
+		return "busy: under orders"
+	return ""
+
+
+## Whether it is about something that isn't to be disturbed, or nothing.
+func _is_taken(seat: Dictionary, v: Variant) -> String:
+	var heli: Variant = v.heli
+	var id: int = v.get_instance_id()
+	if seat.cmd.air._held.has(id):
+		return "busy: called back"
+	if seat.cmd.air._lift.has(id):
+		return "busy: carries men"
 	if heli.evade != null and heli.evade.active():
 		return "busy: gets away from anti-air"
-	if air._lift.has(id):
-		return "busy: carries men"
-	if air._looking.has(id):
-		return "busy: goes to look at a place"
 	if v.bay != null and (v.bay.aboard() > 0 or v.bay.has_claims()):
 		return "busy: men in it or about to get in"
-	if heli.has_orders():
-		var to: Vector3 = heli.order_point()
-		return "busy: has a target" if to == Vector3.INF else "busy: on its way to (%.0f, %.0f)" % [to.x, to.z]
-	return "busy"
+	return ""
 
 
 ## Whether a new load is paid for, or its last rocket or its last strike wasn't long ago.
@@ -310,10 +377,22 @@ func _targets(seat: Dictionary, from: Vector3, now: float) -> Array:
 		var id: int = base.get_instance_id()
 		if now < seat.strikes.wary.get(id, 0.0) or seat.cmd.net.is_main_fob(base):
 			continue
-		worth[base] = (DAMAGED if seat.strikes.damaged.has(id) else 1.0) / (1.0 + _apart(from, base.global_position) / HALF_AS_GOOD)
+		worth[base] = _pays(seat, base.global_position) * (DAMAGED if seat.strikes.damaged.has(id) else 1.0) \
+				/ (1.0 + _apart(from, base.global_position) / HALF_AS_GOOD)
 	var out := worth.keys()
 	out.sort_custom(func(a: Variant, b: Variant) -> bool: return worth[a] > worth[b])
 	return out
+
+
+## What a truck brings a base at this place, as the game has it: in the middle of a rich place 2.5 times as much as on
+## plain ground.
+func _pays(seat: Dictionary, at: Vector3) -> float:
+	var net: Variant = seat.cmd.net
+	if _says_worth == null:
+		_says_worth = net.get_method_argument_count("area_value") == 1
+		if not _says_worth:
+			print("[fubarfor] an update changed what a place is worth: he strikes the nearest bases first, rich or not")
+	return net.area_value(at) if _says_worth else 1.0
 
 
 func _known_bases(seat: Dictionary) -> Array:
@@ -327,24 +406,47 @@ func _known_bases(seat: Dictionary) -> Array:
 	return out.keys()
 
 
-## The anti-air he knows of: where, and how far it reaches.
+## The anti-air he knows of: where, and how far away from it he stays.
 func _anti_air(seat: Dictionary) -> Array:
 	var tasks: Variant = seat.cmd.air.task()
-	return tasks._flak_list(seat.team, seat.cmd.brain.intel, tasks._now())
+	var flak: Array = tasks._flak_list(seat.team, seat.cmd.brain.intel, tasks._now())
+	var reach := _reach(seat, tasks)
+	if reach <= 0.0:
+		return flak
+	return flak.map(func(one: Array) -> Array: return [one[0], reach] if one[1] == tasks.AA_HULL_R else one)
+
+
+## The same for an anti-air vehicle of theirs, or 0 when the game says it elsewhere by now.
+func _reach(seat: Dictionary, tasks: Variant) -> float:
+	if _says_reach == null:
+		_says_reach = "AA_HULL_R" in tasks and ResourceLoader.exists(SAM_HULL) and load(SAM_HULL).get_script_method_list().any(
+			func(method: Dictionary) -> bool: return method.name == "spec_of" and method.args.size() == 1) \
+			and load(SAM_HULL).spec_of(seat.cmd.game.faction_of(1 - seat.team)).has("reach")
+		if not _says_reach:
+			print("[fubarfor] an update changed the reach of anti-air vehicles: helicopters stay as far away as GAMBIT's do")
+	return load(SAM_HULL).spec_of(seat.cmd.game.faction_of(1 - seat.team)).reach + BEYOND if _says_reach else 0.0
+
+
+## GAMBIT forgets a row after two minutes. These are new every second, so what is gone from his picture is gone here.
+func _tell_gambit(seat: Dictionary) -> void:
+	_forget(seat)
+	seat.strikes.seen = load(WINGS)._mine(seat.team).get("seen", {})
+	var flak := _anti_air(seat)
+	for i in flak.size():
+		seat.strikes.seen[OURS + str(i)] = [flak[i][0], flak[i][1], seat.cmd.air._now()]
+
+
+func _forget(seat: Dictionary) -> void:
+	var seen: Dictionary = seat.get("strikes", {}).get("seen", {})
+	for key: Variant in seen.keys():
+		if key is String and key.begins_with(OURS):
+			seen.erase(key)
 
 
 func _own_men_near(seat: Dictionary, at: Vector3) -> bool:
 	return seat.cmd.game.squads.any(func(sq: Variant) -> bool:
 		return is_instance_valid(sq) and sq.team == seat.team and sq.alive().any(func(man: Variant) -> bool:
 			return _apart(man.body.global_position, at) <= OWN_MEN))
-
-
-## A tank near one of his bases comes first while it fires at the base, or at the trucks on his road
-## (fubarfor_alarm.gd). The game sends the helicopter: that is its own first choice as well.
-func _is_needed_at_home(seat: Dictionary, v: Variant) -> bool:
-	var tasks: Variant = seat.cmd.air.task()
-	var is_hit: bool = tasks._bases(seat.team).any(func(base: Array) -> bool: return base[1])
-	return (is_hit or seat.get("alarm", {}).get("road", -1) != -1) and tasks.target(seat.team, v).get("pri", -1) == 0
 
 
 # --- The way in, and home ---
@@ -358,7 +460,9 @@ func _way_in(seat: Dictionary, from: Vector3, base: Vector3) -> Array[Vector3]:
 func _way_home(seat: Dictionary, from: Vector3, pad: Vector3) -> Array[Vector3]:
 	var flak := _anti_air(seat)
 	return _way(seat, from, pad, func(way: Array[Vector3]) -> float:
-		return ANTI_AIR_COSTS * flak.filter(func(one: Array) -> bool: return _passes(from, way, one[0]) <= one[1]).size())
+		return flak.reduce(func(sum: float, one: Array) -> float:
+			var far := _passes(from, way, one[0])
+			return sum if far > one[1] else sum + ANTI_AIR_COSTS + NEARER_COSTS * (1.0 - far / one[1]), 0.0))
 
 
 ## The shortest way, when each enemy and each of their bases that he knows of beside it counts like so
@@ -420,6 +524,9 @@ func _length(from: Vector3, way: Array[Vector3]) -> float:
 # --- Under way ---
 
 func _follow(seat: Dictionary, v: Variant, flight: Dictionary, now: float) -> void:
+	# The game takes one back that a vehicle has shot at: it isn't down as looking any more then.
+	if seat.cmd.air._looking.has(v.get_instance_id()):
+		_claim(seat, v.get_instance_id(), flight)
 	# On its way to a point, there or home.
 	if flight.way.size() > 1:
 		v.heli._look_t = NO_TARGET_S
@@ -516,12 +623,43 @@ func _end(seat: Dictionary, v: Variant, now: float, turns_back := false) -> void
 	v.order_to(way[0])
 
 
+## One that flew for GAMBIT turns for its pad straight over whatever is there. It goes round the anti-air he knows of
+## instead, once a flight, if there is such a way.
+func _goes_round(seat: Dictionary, v: Variant, now: float) -> bool:
+	if _says_goal == null:
+		_says_goal = v.heli.has_method("order_point")
+		if not _says_goal:
+			print("[fubarfor] an update changed where a helicopter says it flies to: GAMBIT's fly home straight")
+	if not _says_goal:
+		return false
+	var id: int = v.get_instance_id()
+	var pad: Vector3 = v.heli.pad
+	var straight: Array[Vector3] = [pad]
+	if not v.heli.airborne() or pad == Vector3.INF or _apart(v.heli.order_point(), pad) > 1.0 \
+			or seat.strikes.last[id].has("pad") or _is_taken(seat, v) != "" or not _is_closed(seat, v.global_position, straight):
+		return false
+	var way := _way_home(seat, v.global_position, pad)
+	if way.size() == 1:
+		return false
+	# After a strike it still has that base in it.
+	var flight: Dictionary = seat.strikes.last[id]
+	flight.merge({"pad": pad, "way": way, "since": now}, true)
+	flight.merge({"at": way[0]})
+	seat.strikes.flights[id] = flight
+	_claim(seat, id, flight)
+	v.heli.pad = Vector3.INF
+	v.heli._look_t = NO_TARGET_S
+	_say(seat, now, "his helicopter flies home round by (%.0f, %.0f): anti-air on the straight way" % [way[0].x, way[0].z])
+	v.order_to(way[0])
+	return true
+
+
 ## The game has it back.
 func _let_go(seat: Dictionary, v: Variant) -> void:
 	var id: int = v.get_instance_id()
 	_give_pad(seat, id, seat.strikes.flights[id])
 	seat.strikes.flights.erase(id)
-	seat.cmd.air._looking.erase(id)
+	_release(seat, id)
 
 
 ## Its own, or the next free one: the game may have put a new helicopter there meanwhile.
@@ -538,12 +676,12 @@ func _lost(seat: Dictionary, id: int, now: float) -> void:
 	var was_under_way: bool = seat.strikes.flights.erase(id) and not flight.has("pad")
 	_give_pad(seat, id, flight)
 	seat.strikes.last.erase(id)
-	seat.cmd.air._looking.erase(id)
+	_release(seat, id)
 	var v: Variant = instance_from_id(id)
 	if v != null and v.player:
 		return  # Somebody flies it by hand now.
 	seat.strikes.lost += 1
-	if flight.is_empty():
+	if not flight.has("base"):
 		_say(seat, now, "his helicopter is lost, on no strike")
 		return
 	seat.strikes.wary[flight.base] = now + LOST_S

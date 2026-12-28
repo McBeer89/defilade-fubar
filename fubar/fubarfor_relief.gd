@@ -50,7 +50,6 @@ const FORCE := "res://scripts/logistics/rts_force.gd"
 const COMMANDER := "res://scripts/logistics/rts_commander.gd"
 const OPS := "res://scripts/logistics/rts_ops.gd"
 const SOLDIER := "res://scripts/units/soldier_class.gd"
-const BRAIN := "res://scripts/ai/soldier_brain.gd"
 const GENERAL := "res://scripts/logistics/exp_general.gd"
 const ESTIMATOR := "res://scripts/logistics/rts_estimator.gd"
 const HUNT := "user://mods/fubar/fubarfor_hunt.gd"
@@ -111,6 +110,8 @@ const MOST := 18
 ## to the flag's surroundings and from there onto it, may take LEAD_S too.
 const CALL_S := 120.0
 const LEAD_S := 300.0
+## Until then he takes a squad for it back from the game, unless it is within THERE_M metres of the flag it was sent to.
+const OPENING_S := 180.0
 ## An ally's squad this near guards it already.
 const PRESENT := 40.0
 ## No other flag gives up its guard for it in the first FRESHLY_S after it has become his. The squad that the game or
@@ -535,6 +536,8 @@ func _guard_middle(seat: Dictionary, held: Array, now: float) -> String:
 	var squad: Variant = null
 	if now >= his.next_guard:
 		squad = _whole_squad(seat, flag.at)
+		if squad == null and first:
+			squad = _back_from_game(seat, now)
 		var freshly: bool = flag.holder == seat.team and now - his.middle_since < FRESHLY_S
 		if squad == null and not first and not freshly:
 			if _on_the_way(seat, flag).any(func(sq: Variant) -> bool: return _soldiers(sq) >= WHOLE):
@@ -670,11 +673,8 @@ func _send(seat: Dictionary, squad: Variant, at: Vector3) -> Dictionary:
 	var op: Dictionary = cmd.ops._launch(seat.team, cmd.effective(seat.team), {"kind": load(OPS).Kind.ROAD_GUARD,
 		"at": at, "watch": at, "squads": [squad], "why": "two men are alone at the middle flag",
 		"note": "a section goes to two men at the middle flag"})
-	# The game frees only those at a post. Men who dig would go on digging.
-	var brain: Script = load(BRAIN)
+	# The game calls them all but those who dig: they would go on digging.
 	for man: Variant in squad.alive():
-		if brain.posts(man.stance):
-			man.set_stance(brain.Stance.ATTACK_MOVE)
 		if man.has_order():
 			man.clear_order()
 	var key: int = cmd.ops._k(seat.team)
@@ -782,6 +782,26 @@ func _whole_squad(seat: Dictionary, at: Vector3) -> Variant:
 func _soldiers(sq: Variant) -> int:
 	var engineer: int = load(SOLDIER).Kind.ENGINEER
 	return sq.alive().filter(func(man: Variant) -> bool: return man.body.cls.kind != engineer).size()
+
+
+## His first squad comes out about a minute in, and is meant for the middle flag. When the game's own round comes first, it
+## sends the nine to take some other flag. It doesn't count men on such a way, so it takes him for almost beaten and buys
+## a squad at once, with the money for his second barracks. That happened in one of three matches against GAMBIT, where the
+## nine then walked about for four minutes and reached no flag. Null when there is no such squad.
+func _back_from_game(seat: Dictionary, now: float) -> Variant:
+	var cmd: Variant = seat.cmd
+	if now > OPENING_S:
+		return null
+	for flag: Variant in cmd.net.points.points:
+		var squad: Variant = _guard(seat, flag.index)
+		if flag.holder == seat.team or squad == null or _soldiers(squad) < WHOLE \
+				or not _is_infantry(squad) or not _can_go(seat, squad) or _off(squad.centre(), flag.at) <= THERE_M:
+			continue
+		cmd.war._pickets[seat.team].erase(flag.index)
+		cmd._release_line(squad)
+		_say_middle(seat, now, "the game sent a squad of %d to flag %s, he takes it back" % [squad.alive().size(), flag.letter])
+		return squad
+	return null
 
 
 ## The squad on his nearest quiet flag, one in front only when there is no other, and never the one nearest the

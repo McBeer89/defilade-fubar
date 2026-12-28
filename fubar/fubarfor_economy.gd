@@ -29,6 +29,7 @@ const OPS := "res://scripts/logistics/rts_ops.gd"
 const RETREAT := "res://scripts/ai/tactical_retreat.gd"
 ## Which site he takes. The game picks one itself too, and that part corrects it.
 const SITES := "user://mods/fubar/fubarfor_sites.gd"
+const AIR := "user://mods/fubar/fubarfor_air.gd"
 
 ## Until when he looks for his first site himself. By then the barracks stands, and the game does.
 const OPENING_S := 30.0
@@ -423,7 +424,10 @@ func _rear_waits(seat: Dictionary, digger: Variant) -> String:
 		return "his buildings come first"
 	if digger == null:
 		return "no digger"
-	return "saving for it" if cmd.net.balance(team) + cmd.income_rate(team) * DRIVE_S < cmd.net.fob_price(team) else ""
+	# Beside an ally only what he earns himself: the game's number is the whole side's. Alone nothing is loaded for it: that
+	# would move on the engine's count of objects, by which GAMBIT turns a squad's places at a flag (gambit_rush.gd).
+	var income: float = cmd.income_rate(team) if seat.force < 0 else load(AIR).own_income(seat)
+	return "saving for it" if cmd.net.balance(team) + income * DRIVE_S < cmd.net.fob_price(team) else ""
 
 
 ## Where the base would stand, or why it can't: the rich spot nearest to a headquarters first.

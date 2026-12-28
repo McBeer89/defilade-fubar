@@ -124,17 +124,16 @@ func _count_answers(force, team: int, forming: Dictionary) -> void:
 				"may turn" if no == "" else no, op.note])
 
 
-## Why the game itself wouldn't turn this attack on the enemies there, or nothing if it would. These are its own
-## checks, in its order.
+## Why the game itself wouldn't turn this attack on the enemies there, or nothing if it would.
 func _games_no(force, team: int, g: Dictionary, at: Vector3, mix: Dictionary) -> String:
-	var reckons: Script = load(ODDS)
-	if reckons.men_equiv(mix) < 2 * load(FORCE).SECTION_MIN_MEN:
-		return "too few men"
-	if not force._answer_home(team, g, at):
-		return "half gathered, and too far away"
-	var theirs: Dictionary = force.cmd.brain.defence(team, at, 70.0, 0.25)
-	var odds: float = reckons.ratio(mix, theirs.mix, theirs.fort, theirs.unc)
-	return "" if odds >= TURNS_AT else "odds of %.2f" % odds
+	var odds := _reckon(force.cmd.brain, team, at, mix, 0.25)
+	var against := {
+		"too few men": load(ODDS).men_equiv(mix) < 2 * load(FORCE).SECTION_MIN_MEN,
+		"half gathered, and too far away": not force._answer_home(team, g, at),
+		"odds of %.2f" % odds: odds < TURNS_AT,
+	}
+	var said: Variant = against.find_key(true)
+	return said if said != null else ""
 
 
 ## The game's own checks for a squad that is to join. An enemy far off is none of them here: the
@@ -352,12 +351,17 @@ func _most(force, team: int) -> int:
 	return maxi(roundi(men * dials(team).share), LEAST)
 
 
-## His odds there by the game's own reckoning, as a share of those he wants. fubarfor_onward.gd asks for them too.
+## His odds there as a share of those he wants. fubarfor_onward.gd asks for them too.
 static func _odds(brain, team: int, target: Dictionary, squads: Array, hulls: Array) -> float:
-	var reckons: Script = load(ODDS)
-	var theirs: Dictionary = brain.defence(team, target.at, 70.0, brain._prior_share(target))
-	var odds: float = reckons.ratio(reckons.mix_of(squads, hulls), theirs.mix, theirs.fort, theirs.unc)
-	return odds / brain.threshold(team, load(FORCE).Plan.ASSAULT, target.at)
+	var wanted: float = brain.threshold(team, load(FORCE).Plan.ASSAULT, target.at)
+	return _reckon(brain, team, target.at, load(ODDS).mix_of(squads, hulls), brain._prior_share(target)) / wanted
+
+
+## The odds of these men and vehicles against whom the game reckons with within 70 m of a place. The last number is how much
+## it adds for enemies nobody has seen.
+static func _reckon(brain, team: int, at: Vector3, going: Dictionary, unseen: float) -> float:
+	var there: Dictionary = brain.defence(team, at, 70.0, unseen)
+	return load(ODDS).ratio(going, there.mix, there.fort, there.unc)
 
 
 func _count_men(squads: Array) -> int:

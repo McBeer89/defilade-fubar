@@ -2,7 +2,9 @@
 
 An AI general for [Defilade](https://store.steampowered.com/app/5246700). Pick it in the skirmish menu like any other bot.
 
-Version 0.1.36, for Defilade v0.1.275 on Windows. Offline skirmish only.
+Version 0.2.19, for Defilade v0.1.277 on Windows. Offline skirmish only.
+
+FUBAR plays on the game's own general GAMBIT and adds to it: rifle squads, attacks that go in as squads, dug-in flanks and rear, bases on the richest supply places and helicopter strikes on bases.
 
 ## Install
 
@@ -24,9 +26,12 @@ To add it to the extender by hand, unzip [FUBAR-DefiladeSE.zip](https://github.c
 
 Only with the Defilade Script Extender: press **F9** and click **FUBAR**.
 
-- **Enemy bot:** the default enemy bot in skirmish. **Last picked** keeps your last choice.
+- **Enemy bot:** the default enemy bot in skirmish. **Last picked** keeps the whole **Seats** page.
 - **Foot Soldier commander:** who leads your side while you're a soldier: FUBAR or one of the game's bots, except GAMBIT.
+- **Auto commander:** with Foot Soldier, your commander leads your side from the start of a match. **Num 4** takes it back.
 - **My side as spectator:** who plays your side in **WATCH THE AI PLAY**.
+- **Base spots:** circles where a new base would earn you the most, with what a truck brings there a minute. **Num \*** or **Alt+J** switches them on and off.
+- **Watch view:** while you watch the AI play, shows what every squad and vehicle of both sides can see, a yellow ring on whoever an enemy sees, both sides' attack plans, a sign over every unit and a match clock. **Num /** or **Alt+I** switches it on and off.
 
 ## Uninstall
 
@@ -36,11 +41,13 @@ Close the game, run `FUBAR.cmd`, type `2` and press Enter. Saved matches with FU
 
 An update can switch FUBAR off. Install it again. If you use the script extender, reinstall that first.
 
+FUBAR needs the game's GAMBIT. If an update takes GAMBIT away, another of the game's bots plays instead, and the game's log says so.
+
 If FUBAR is still missing or a match goes wrong, uninstall it and check here for a new version.
 
 ## Mod compatibility
 
-FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition).
+FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition). Tested with Foot Soldier 0.29.8.1 and the Defilade Script Extender 1.3.2.
 
 - **Start the match from the game's own menu.** Foot Soldier's menu always uses 100% **Supply**.
 - **While you're a soldier** or use the free camera, FUBAR leads your side. You can choose another bot in the settings.
@@ -60,7 +67,7 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition).
 
 | Bot | Fog of war | Style |
 |---|---|---|
-| **FUBAR** | **Yes** | Opens flags early, guards what it holds, attacks in strength, changes its plan with the match |
+| **FUBAR** | **Yes** | GAMBIT, with rifle squads, attacks by squad, dug-in flanks and rear, and helicopter strikes on bases |
 | GAMBIT | Yes | Raids weak bases, mines supply roads, gathers out of sight |
 | ECHELON | Yes | Constant small attacks from several directions |
 | DEM | No | Switches plans, sudden all-in pushes |
@@ -68,29 +75,29 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition).
 | EXPERIMENTAL | No | SPEARHEAD with less risk |
 | PLAYER 1 | No | EXPERIMENTAL with a quick forward base |
 
-"No" means the bot always knows where your units are (as of v0.1.275). FUBAR knows only what its side has seen, and pays for everything like you do.
+"No" means the bot always knows where your units are (as of v0.1.277). FUBAR knows only what its side has seen, and pays for everything like you do.
 
 ## What it does
 
-- **Opening:** sends pairs of soldiers to open flags.
-- **Economy:** infantry first, then vehicles. Refills worn squads and merges leftovers.
-- **Air defense:** keeps missile teams at its headquarters, front base and helipad. Buys anti-air vehicles only against helicopters it knows of.
-- **Helicopters:** strikes bases with no known missile team. Headquarters start with a missile soldier, so it leaves them alone. Avoids known anti-air.
-- **Attacks:** gathers first, goes around known enemies, and sends the whole army when the odds are good. Calls off attacks that are too weak or stall.
-- **Defense:** builds machine gun posts at bases and front flags, trenches at front bases, and bunkers when it has supply to spare. Gunners stay at their guns. Keeps squads on its front flags, helps flags and bases under attack, its ally's too, and retakes lost bases.
-- **Tanks:** hunts enemy tanks with several rocket soldiers at once. Repairs its own vehicles.
-- **Supply lines:** trucks drive on their own, even into an ambush. After losing two on one road, FUBAR holds the rest back and sends one ahead to test it.
+Like GAMBIT, it gathers its attacks out of sight, raids weak bases, mines supply roads and guards its flags. It adds:
 
-## Goals
-
-Hold a lead with strong defenses. Press when it's winning. Raid or feint when the front is stuck. Answer raids quickly. Learn from its losses.
-
-Weakest today: defended flags and long marches.
+- **Army:** buys rifle squads beside GAMBIT's support squads and weapon teams.
+- **Attacks:** at a flag or base that is held, its soldiers gather and go in as squads. Gunners and marksmen fire from a distance. Rocket and missile teams stay out. If it's too weak, it waits.
+- **Houses:** where a house is near, those gunners and marksmen fire from its roof or windows.
+- **Bases:** keeps soldiers inside a base's walls and takes lost bases back.
+- **New bases:** a guard sets out with its digger.
+- **Rich supply places:** in some places a truck brings up to two and a half times as much. FUBAR tries to build on the one in the middle of the map and on the one near its headquarters.
+- **Flanks:** digs a machine gun post at each end of its line of flags, facing outward.
+- **Flank guard:** a rocket team, mines and tank traps there too, and an outpost with two gunners where a forward base is near.
+- **Rear:** digs two machine guns, a trench, a bunker and a pit for its missile soldier behind its headquarters, facing the road its trucks come in on.
+- **Helicopters:** strikes bases with no known missile team, those that earn the enemy the most first. Leaves headquarters alone. Flies around known anti-air, on the way home too. Builds its helipads at rear bases.
+- **Ahead:** when it's clearly ahead, its main attack sets out sooner.
 
 ## Good to know
 
 - **Harder matches:** set **Supply** to 150% or 200%, so the enemy gets more from each delivery, or generate a map that favors the enemy.
 - **Team matches:** FUBAR plays them if you're the only human player.
+- **Matches saved with 0.1.36 or older:** DEM takes FUBAR's seat in them.
 - **Multiplayer:** before you play online, uninstall FUBAR or turn it off in the script extender's menu (F9).
 - **Changes on your PC:** FUBAR's files go to `%APPDATA%\Godot\app_userdata\Defilade\mods\fubar`. Without the script extender, a small loader also replaces the game's crash reporter (`libsentry.windows.release.x86_64.dll`), which is renamed. Uninstalling undoes both.
 - **Crash reports:** with that loader, reports aren't sent. Before you report a bug to the developer, check that it also happens without FUBAR.
@@ -98,4 +105,4 @@ Weakest today: defended flags and long marches.
 
 ## License
 
-[MIT](LICENSE). A fan project, not made or endorsed by RBGames. Contains no game files.
+[MIT](https://github.com/McBeer89/defilade-fubar/blob/main/LICENSE). A fan project, not made or endorsed by RBGames. Contains no game files.

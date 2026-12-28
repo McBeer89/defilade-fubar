@@ -2,7 +2,7 @@
 	"id": "fubar",
 	"name": "FUBAR",
 	"short_name": "FUBAR",
-	"version": "0.1.36",
+	"version": "0.2.19",
 	"author": "McBeer89",
 	"description": "An AI general for offline skirmish. It plays under fog of war, pays for everything like you do, and changes its plan with the match. Pick it under SKIRMISH RTS > Seats. Offline only.",
 	"entry": "main.gd"

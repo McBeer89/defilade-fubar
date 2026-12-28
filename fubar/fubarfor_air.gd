@@ -78,10 +78,12 @@ const BOTS_REST_AT := 1260.0
 ## All he earns in this time would buy it twice. If it isn't ordered by then, something keeps him from it,
 ## and for REBUY_S everything else goes on.
 const DUE_S := 180.0
-## The share of his income he saves while the game has no vehicle pot to take from: the same share.
-## With two generals on a side the game counts what both earn as his income, so there this is about
-## all he earns himself.
+## The share of his own income he saves. The game puts the same share aside for his vehicle, but on a side with two
+## generals it goes by what both earn. Until 26 December he did so too, and that was more than all he earned himself.
 const SHARE := 0.6
+## His part of what the side earns goes by the loads of this time. The game's own number goes by 90 s, but a base with one
+## truck gets a load every two minutes or so, and he would have all of it one minute and nothing the next.
+const LOADS_S := 180.0
 ## After ordering anti-air he waits this long before ordering more, so losses don't drain him.
 const REBUY_S := 120.0
 ## While his trucks stand at a closed road, or he has fewer of them than bases, he buys no missile team and
@@ -103,6 +105,16 @@ const HOLD_S := 300.0
 ## earlier vehicle stays the game's business: it has sold him one at 28 men. Until then a full pot
 ## doesn't stop him buying men either.
 const ARMY_FIRST := 45.0
+## His army shrinks when he has a tenth fewer fighting men than SHRINK_S before, and at least this many. Then, and
+## while he holds fewer flags than an enemy, squads come before the money for his next vehicle, for SQUADS_LEAST_S
+## at least: what the pot says beyond the bank is gone after the first second. In a match against GAMBIT on 25
+## December it said 1,263 of 1,263 for his last five minutes, with 225 to 983 in the bank. He lost 30 men in them
+## and got 5.
+const SHRINK_S := 180.0
+const SHRINK_MEN := 5
+const SQUADS_LEAST_S := 60.0
+## The game's cards for riflemen, a machine gun and rockets. It orders one of these three.
+const SQUAD_CARDS := 3
 ## He saves for no helicopter with fewer bases than this, his headquarters included.
 const BASES_FIRST := 3
 ## For his first one these are enough. The base on rich ground doesn't count.
@@ -152,9 +164,18 @@ const GUARDS := &"hq_guard"
 const GUARDS_NEAR := 30.0
 
 
+## The loads heard of lately (see _hear_loads), what each of his sides had earned by then, and the match second he ran last.
+var _loads := []
+var _known := {}
+var _clock := 0.0
+
+
 func run(seat: Dictionary, now: float) -> bool:
 	if not seat.has("air"):
 		_start(seat, now)
+	# With one general for the whole side all of it is his, and there is nothing to hear.
+	if seat.force >= 0:
+		_hear_loads(seat, now)
 	_unmark(seat)
 	seat.air.tank = seat.air.tank or seat.cmd._tanks(seat.team) > 0
 	seat.air.flew = seat.air.flew or _helicopters(seat) > 0
@@ -173,6 +194,7 @@ func run(seat: Dictionary, now: float) -> bool:
 	var wanted := _anti_air_wanted(seat, turn, now)
 	if first and (seat.air.can_wait or not _aircraft_early(seat)):
 		wanted.clear()
+	_squads_first(seat, now)
 	_count_real_money(seat)
 	if _vehicle_first(seat, turn, now) and not seat.air.flies:
 		# The team at his headquarters is there for a helicopter in the first ten minutes.
@@ -210,6 +232,8 @@ func line(seat: Dictionary) -> String:
 			else ", keeps nothing for his first vehicle, as the game can make none"
 	if air.why != "":
 		out += ", not yet %s: %s" % [air.whose, air.why]
+	if seat.force >= 0 and seat.cmd.economy.shape.seats(seat.team) > 1:
+		out += ", earns %.1f of his side's %.1f a second" % [own_income(seat), seat.cmd.income_rate(seat.team)]
 	if air.goal != "":
 		out += ", %.0f of %.0f saved for %s" % [air.pot, air.most, air.goal]
 		var time: float = air.at - air.since
@@ -217,6 +241,8 @@ func line(seat: Dictionary) -> String:
 			out += " in %d:%02d, waits for %s" % [int(time) / 60, int(time) % 60, _waits_for(seat)]
 	if air.lent > 0.0:
 		out += ", squads have spent %.0f of his savings" % air.lent
+	if air.squads_s > 0.0:
+		out += ", squads before his next vehicle for %.0f s" % air.squads_s
 	if air.holding:
 		out += ", holds for a %s since %.0f s" % [_pot_for(seat), air.held]
 	return out
@@ -239,6 +265,7 @@ func _start(seat: Dictionary, now: float) -> void:
 		"can_wait": false, "main_open": false, "short": false, "short_since": -1.0, "kept": false, "said": -1.0, "due": false, "due_s": 0.0, "next_due": 0.0, "waits": false,
 		"flies": false, "seen": false, "refused_s": 0.0, "passed": 0.0, "bought": 0, "full_at": -1.0, "held": 0.0, "holding": false,
 		"saved": 0.0, "queued": 0.0, "lent": 0.0, "no_second": false,
+		"army": [], "squads_first": false, "squads_since": 0.0, "squads_s": 0.0,
 		"easing": false, "flew": had_first, "early": "", "early_after": 0, "open_at": -INF, "whose": "", "why": ""}
 
 
@@ -318,7 +345,7 @@ func _save_for(seat: Dictionary, wanted: Array, now: float) -> float:
 	# Never more than there is: the game may have spent some on an emergency. For an early helicopter
 	# he leaves it what it saves for a building, or his research block would never come.
 	var most := minf(air.most, maxf(cmd.net.balance(seat.team) - (_spoken_for(seat) if air.early != "" else seat.floor), 0.0))
-	var share: float = cmd.income_rate(seat.team) * SHARE * passed
+	var share: float = own_income(seat) * SHARE * passed
 	if air.early != "" and cmd.economy.shape.takes_gunship(seat.team):
 		air.pot = minf(air.pot + _own_share(seat) * passed, most)
 		if not game_pot.is_empty():
@@ -341,9 +368,55 @@ func _save_for(seat: Dictionary, wanted: Array, now: float) -> float:
 ## What he puts aside a second beside an ally. The game's pot grows by what both of them earn, whatever is
 ## in the bank. This is 60% of his own, and like the game half of that while it saves for a building.
 func _own_share(seat: Dictionary) -> float:
-	var economy: Variant = seat.cmd.economy
-	return seat.cmd.income_rate(seat.team) * SHARE * (0.5 if economy._jar.has(seat.team) else 1.0) \
-		/ (economy.shape.seats(seat.team) if seat.force >= 0 else 1)
+	return own_income(seat) * SHARE * (0.5 if seat.cmd.economy._jar.has(seat.team) else 1.0)
+
+
+## What he earns a second. The game counts it for the whole side, but a truck pays only whoever owns the base it goes
+## to. So beside an ally this is his part of it: what the trucks brought to his bases lately, of all they brought the side.
+## His part of the bases and trucks would promise too much: a truck that stands at a closed road brings nothing. While
+## nobody has had a load, all have the same.
+static func own_income(seat: Dictionary) -> float:
+	var whole: float = seat.cmd.income_rate(seat.team)
+	if seat.force < 0:
+		return whole
+	var seats: int = seat.cmd.economy.shape.seats(seat.team)
+	var his := 0.0
+	var all := 0.0
+	for one: Dictionary in seat.get("air", {}).get("loads", []):
+		if one.team == seat.team:
+			all += one.brought
+			if one.seat == seat.force:
+				his += one.brought
+			elif one.seat < 0:
+				# What came without a truck, or to a base that is nobody's own.
+				his += one.brought / seats
+	return whole * his / all if all > 0.0 else whole / seats
+
+
+## Hears of every load that reaches a base. One list for all he plays, it begins with the match or with a loaded one.
+##
+## What a side earns without a truck, nobody says. That is the crate that comes down at every headquarters every two
+## minutes, and what men take from wrecks. It counts for all seats alike.
+func _hear_loads(seat: Dictionary, now: float) -> void:
+	var net: Variant = seat.cmd.net
+	if not net.delivered.is_connected(_brought):
+		_loads.clear()
+		_known.clear()
+		net.delivered.connect(_brought)
+	_clock = now
+	var earned: float = net.earned_total(seat.team)
+	if earned - _known.get_or_add(seat.team, earned) > 0.5:
+		_loads.append({"at": now, "team": seat.team, "seat": -1, "brought": earned - _known[seat.team]})
+	_known[seat.team] = earned
+	while not _loads.is_empty() and now - _loads[0].at > LOADS_S:
+		_loads.pop_front()
+	seat.air.loads = _loads
+
+
+func _brought(base: Variant, amount: float) -> void:
+	_loads.append({"at": _clock, "team": base.team, "seat": load(BOTS).seat_of(base), "brought": amount})
+	if _known.has(base.team):
+		_known[base.team] += amount
 
 
 ## Whether his men are kept from what he saves for a helicopter: as long as the game says that he is due
@@ -505,7 +578,54 @@ func _count_real_money(seat: Dictionary) -> void:
 	var cmd: Variant = seat.cmd
 	var pot: Dictionary = cmd.economy.shape._jar.get(seat.team, {})
 	if not pot.is_empty() and not cmd.economy.shape.free_men(seat.team) and not _has_an_army(seat):
-		pot.v = minf(pot.v, maxf(cmd.net.balance(seat.team) - _kept_back(seat) - seat.air.pot, 0.0))
+		var for_men := _squad_price(seat) if seat.air.squads_first else 0.0
+		pot.v = minf(pot.v, maxf(cmd.net.balance(seat.team) - _kept_back(seat) - seat.air.pot - for_men, 0.0))
+
+
+## Whether squads come before the money for his next vehicle: while his army shrinks or he holds fewer flags. Not
+## before he has had his first one: he hardly ever got it when his men came first there, too.
+func _squads_first(seat: Dictionary, now: float) -> void:
+	var air: Dictionary = seat.air
+	var men := _fighters(seat)
+	air.army.append([now, men])
+	while air.army.size() > 1 and now - air.army[1][0] >= SHRINK_S:
+		air.army.pop_front()
+	var before: Array = air.army[0]
+	var shrinks: bool = now - before[0] >= SHRINK_S and before[1] - men >= maxf(SHRINK_MEN, before[1] / 10.0)
+	var first: bool = air.had_vehicle and (shrinks or _fewer_flags(seat) \
+		or (air.squads_first and now - air.squads_since < SQUADS_LEAST_S))
+	if first:
+		air.squads_s += clampf(now - air.at, 0.0, 5.0)
+	if first == air.squads_first:
+		return
+	air.squads_first = first
+	if first:
+		air.squads_since = now
+		print("[fubarfor] %d:%02d side %d: squads come before his next vehicle, %d fighting men for %d before, %.0f in the bank" % [
+			int(now) / 60, int(now) % 60, seat.team, men, before[1], seat.cmd.net.balance(seat.team)])
+	else:
+		print("[fubarfor] %d:%02d side %d: his next vehicle's money is kept again after %.0f s, %d fighting men, %.0f in the bank" % [
+			int(now) / 60, int(now) % 60, seat.team, now - air.squads_since, men, seat.cmd.net.balance(seat.team)])
+
+
+## The dearest squad he has the men for: the game picks one of them by the money there is.
+func _squad_price(seat: Dictionary) -> float:
+	var cards: Script = load(CARDS)
+	var most := 0.0
+	for card in SQUAD_CARDS:
+		if seat.cmd.net.has_men(seat.team, cards.men_of(card)):
+			most = maxf(most, seat.cmd._unit_cost(load(FACILITY).Kind.BARRACKS, cards.unit_of(card), seat.team))
+	return most
+
+
+## Everybody can see on the map who holds which flag. Some maps have none.
+func _fewer_flags(seat: Dictionary) -> bool:
+	if seat.cmd.net.points == null:
+		return false
+	var held := {}
+	for flag: Variant in seat.cmd.net.points.points:
+		held[flag.holder] = held.get(flag.holder, 0) + 1
+	return held.keys().any(func(side: int) -> bool: return side >= 0 and held[side] > held.get(seat.team, 0))
 
 
 ## Whether his men leave him what he saves, also with a full pool: only while it is for the team at his
@@ -614,6 +734,8 @@ func _seats_enough(seat: Dictionary, kind: int) -> bool:
 
 
 func _has_an_army(seat: Dictionary) -> bool:
+	if seat.air.squads_first:
+		return false
 	var places: Vector2 = load(ARMY_CAP).held_cap(seat.cmd.net, seat.team, seat.force)
 	if places.y <= 0.0:
 		return seat.cmd.economy.shape.men(seat.team) >= ARMY_FIRST
@@ -660,7 +782,7 @@ func _urgent_first(seat: Dictionary) -> bool:
 	if _trucks(seat) == 0:
 		return true
 	var his: Variant = cmd.effective(seat.team)
-	var income := maxf(cmd.income_rate(seat.team), 0.05)
+	var income := maxf(own_income(seat), 0.05)
 	if not seat.air.due:
 		economy._forward_barracks(seat.team, his, seat.floor + _party_price(seat))
 	# The game's order: his second base, for which it saves from three times as far off, then the
@@ -1276,6 +1398,6 @@ func _is_called(man: Variant, post: Vector3) -> bool:
 		or (is_instance_valid(man.gun_walk) and is_same(man.gun_walk.walker, man.body))
 
 
-func _owns(seat: Dictionary, o: Variant) -> bool:
+static func _owns(seat: Dictionary, o: Variant) -> bool:
 	return is_instance_valid(o) and o.team == seat.team \
 		and (seat.force < 0 or load(BOTS).seat_of(o) == seat.force)
