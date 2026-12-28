@@ -83,7 +83,6 @@ Like GAMBIT, it gathers its attacks out of sight, raids weak bases, mines supply
 
 - **Army:** fields stronger infantry than GAMBIT does.
 - **Attacks:** at a flag or base that the enemy holds, its soldiers gather first and go in as squads that cover each other. Gunners and marksmen support them from a distance, from houses where there are any. Against too many, it waits.
-- **Middle flag:** contests the flag in the middle of the map early.
 - **Bases:** guards a forward base from the moment it's founded, keeps soldiers inside its walls, and takes lost bases back.
 - **Flanks:** digs in at both ends of its line of flags, with guns, mines and anti-tank defenses.
 - **Rear:** fortifies the ground behind its headquarters against raids on its supply.
