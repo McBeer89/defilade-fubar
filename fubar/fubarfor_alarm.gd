@@ -333,24 +333,31 @@ func _bodies(sq: Variant) -> Array:
 ## rings, so this counts everyone he knows of within RING. It leaves out the enemies which the game
 ## supposes where his men fell: here those men fell defending the place.
 func _can_win(seat: Dictionary, squads: Array, place: Dictionary) -> bool:
-	var ops: Variant = seat.cmd.ops
 	if seat.cmd.brain == null or _being_taken(seat, place):
 		return true
-	# Where one was beaten a short while ago, the next would be as well.
-	var beaten: Array = ops._counter_lost.get(seat.team, []).filter(func(lost: Dictionary) -> bool:
-		return _off(lost.at, place.at) < ops.COUNTER_LOST_R and ops._now() < lost.when + ops.COUNTER_LOST_LIFE)
-	if not beaten.is_empty():
-		return false
-	var estimator: Script = load(ESTIMATOR)
-	var ours: Dictionary = estimator.mix_of(squads, [])
-	var going := []
-	for sq: Variant in squads:
-		going.append_array(_bodies(sq))
-	for man: Variant in _home(seat, place.at):
-		if not going.has(man):
-			estimator.add(ours, estimator.role_of_class(man.cls.kind))
-	var theirs: Dictionary = seat.cmd.brain.intel.near(seat.team, place.at, RING)
-	return estimator.ratio(ours, theirs.mix, theirs.fort, theirs.unc) >= load(SETTINGS).i().ai_counter_odds
+	var foes: Dictionary = seat.cmd.brain.intel.near(seat.team, place.at, RING)
+	var odds: float = load(ESTIMATOR).ratio(_all_there(seat, squads, place.at), foes.mix, foes.fort, foes.unc)
+	return odds >= load(SETTINGS).i().ai_counter_odds and not _lost_there(seat, place.at)
+
+
+## Who would fight there on his side, as the game sorts them by kind: the squads that go, and whoever is there already.
+func _all_there(seat: Dictionary, squads: Array, at: Vector3) -> Dictionary:
+	var sorts: Script = load(ESTIMATOR)
+	var who: Dictionary = sorts.mix_of(squads, [])
+	var known: Array = squads.reduce(func(men: Array, sq: Variant) -> Array: return men + _bodies(sq), [])
+	for man: Variant in _home(seat, at):
+		if not man in known:
+			sorts.add(who, sorts.role_of_class(man.cls.kind))
+	return who
+
+
+## Where a squad was beaten a short while ago, the next would be as well. The game keeps a list of these places.
+func _lost_there(seat: Dictionary, at: Vector3) -> bool:
+	var ops: Variant = seat.cmd.ops
+	for lost: Dictionary in ops._counter_lost.get(seat.team, []):
+		if ops._now() - ops.COUNTER_LOST_LIFE < lost.when and _off(at, lost.at) < ops.COUNTER_LOST_R:
+			return true
+	return false
 
 
 ## The nearest squad that waits or digs, or else the nearest guard of a quiet base.

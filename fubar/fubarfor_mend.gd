@@ -257,13 +257,14 @@ func _any_squad(seat: Dictionary) -> Variant:
 ## An attack that has left would count it as fallen, and break off sooner.
 func _leave_attacks(seat: Dictionary, v: Variant) -> void:
 	var kinds: Script = load(FORCE)
-	for g: Dictionary in _groups(seat):
-		if g.hulls.has(v):
-			g.hulls.erase(v)
-			if g.phase != kinds.Phase.FORM:
-				g.peak = maxi(g.peak - kinds.HULL_MEN, 0)
-				if g.has("peak_eq"):
-					g.peak_eq = maxf(g.peak_eq - kinds.HULL_MEN, 0.0)
+	for attack: Dictionary in _groups(seat).filter(func(one: Dictionary) -> bool: return v in one.hulls):
+		attack.hulls.erase(v)
+		if attack.phase == kinds.Phase.FORM:
+			continue
+		# The game breaks off an attack that has lost too much of what it set out with, and this one isn't lost.
+		for most: String in ["peak", "peak_eq"]:
+			if attack.has(most):
+				attack[most] = max(attack[most] - kinds.HULL_MEN, 0)
 
 
 func _release(seat: Dictionary, id: int) -> void:

@@ -28,8 +28,8 @@ exit /b %FUBAR_RESULT%
 $ErrorActionPreference = 'Stop'
 
 # The game this version of FUBAR was tested with.
-$TestedVersion = 'v0.1.275'
-$TestedBuild = '27672840'
+$TestedVersion = 'v0.1.277'
+$TestedBuild = '27690032'
 $Downloads = 'https://github.com/McBeer89/defilade-fubar/releases/latest'
 
 $SlotName = 'libsentry.windows.release.x86_64.dll'

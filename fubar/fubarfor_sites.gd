@@ -312,11 +312,11 @@ static func _first_to_build(seat: Dictionary, sites: Array[Dictionary], any_spot
 	return {}
 
 
-## Where his men come from: a barracks of his side, or its edge of the map.
+## Where his men come from: a barracks of his own, or his side's edge of the map. An ally's men come from theirs.
 static func _his_ground(seat: Dictionary, home: Vector3) -> Vector3:
 	var barracks: int = load(FACILITY).Kind.BARRACKS
 	for shed: Variant in seat.cmd.net.facilities:
-		if is_instance_valid(shed) and shed.team == seat.team and shed.kind == barracks:
+		if is_instance_valid(shed) and shed.team == seat.team and shed.kind == barracks and _is_his(seat, shed):
 			return shed.global_position
 	return home
 

@@ -87,6 +87,8 @@ const TRIES := 3
 const CALL_OFF_S := 180.0
 ## Later than any time of the game's clock, in milliseconds.
 const NEVER := 1 << 60
+## What the game counts at each base that it digs round.
+const COUNTED: Array[String] = ["nest", "tower", "trap", "pit", "mine", "dump"]
 
 
 func run(seat: Dictionary, now: float) -> bool:
@@ -243,20 +245,34 @@ func _take_back_forgotten(seat: Dictionary, now: float) -> void:
 ## and does what the game would do.
 func _call_off_idle(seat: Dictionary, now: float) -> void:
 	var works: Variant = seat.cmd.engineer
-	var clock: float = works._now()
 	var base: Variant = works._current.get(seat.team)
-	var plan: Dictionary = works._positions.get(seat.team, {}).get(base.get_instance_id(), {}) if is_instance_valid(base) else {}
-	if plan.is_empty() or plan.has("spared") or plan.get("rest", 0.0) > clock or not _owns(seat, base):
+	var plan := {}
+	if is_instance_valid(base) and _owns(seat, base):
+		plan = works._positions.get(seat.team, {}).get(base.get_instance_id(), {})
+	if plan.is_empty() or plan.has("spared") or works._now() < plan.get("rest", 0.0):
 		seat.works.idle = {}
 		return
-	var idle: Dictionary = seat.works.idle
-	var done: float = works._progress_near(seat.team, base.global_position, works.OBST_FAR + 12.0)
-	if idle.get("base") != base.get_instance_id() or idle.part != plan.part or absf(idle.done - done) > 0.01:
-		seat.works.idle = {"base": base.get_instance_id(), "part": plan.part, "done": done, "since": clock}
-	elif clock - idle.since > works.PART_STALL and works._open_works(seat.team) >= works.STAKE_AHEAD:
+	# With fewer spots open the game looks for itself.
+	if _stands_still(seat, base, plan) > works.PART_STALL and works._open_works(seat.team) >= works.STAKE_AHEAD:
 		works._call_off_position(seat.team, base, plan)
-		plan.merge({"freed": true, "rest": clock + works.PART_REST, "t": clock + works.PART_REST}, true)
+		# The game reads these three: he may begin there again, but not before.
+		var again: float = works._now() + works.PART_REST
+		plan.rest = again
+		plan.t = again
+		plan.freed = true
 		_say(seat, now, "nobody has dug at his base at %s for %d s, called off" % [_at(base.global_position), works.PART_STALL])
+
+
+## For how many seconds nobody has dug there: the same base, the same part of its trenches, and as much of it done.
+func _stands_still(seat: Dictionary, base: Variant, plan: Dictionary) -> float:
+	var works: Variant = seat.cmd.engineer
+	var done: float = works._progress_near(seat.team, base.global_position, works.OBST_FAR + 12.0)
+	var last: Dictionary = seat.works.idle
+	var is_as_before: bool = last.get("base") == base.get_instance_id() and last.part == plan.part
+	if not is_as_before or absf(done - last.done) > 0.01:
+		last = {"base": base.get_instance_id(), "part": plan.part, "done": done, "since": works._now()}
+		seat.works.idle = last
+	return works._now() - last.since
 
 
 ## A base that has been called off passes its turn to the first other one in front that isn't as far as wire yet, wasn't
@@ -304,8 +320,10 @@ func _no_fort(seat: Dictionary, dug: Array) -> void:
 	var there: Dictionary = seat.cmd.engineer._sited.get_or_add(seat.team, {})
 	for base: Variant in dug:
 		var id: int = base.get_instance_id()
-		# This is how the game begins at a base, and it needs all of them.
-		var built: Dictionary = there.get_or_add(id, {"nest": 0, "tower": 0, "trap": 0, "pit": 0, "mine": 0, "dump": 0})
+		var built: Dictionary = there.get_or_add(id, {})
+		# The game needs a number for each of these.
+		for kind: String in COUNTED:
+			built.get_or_add(kind, 0)
 		if not built.has("fort"):
 			built.fort = 1
 			seat.works.no_fort.append(id)

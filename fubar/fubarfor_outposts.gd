@@ -3,9 +3,9 @@ extends RefCounted
 ## inside his own turn.
 ##
 ## The game's generals found one after the other, from 14 men and 220 supply on. Each costs 100, its
-## stretcher men 84 and a whole crew 658 (two gunners, an observer, a mortar crew and a drone pilot, all at
-## double price): together as much as three rifle squads. For that they look at everything in the bank,
-## also at what they are saving for something else.
+## stretcher men 84 and everybody else who can man it 658, at double price: together as much as three
+## rifle squads. For that they look at everything in the bank, also at what they are saving for something
+## else.
 ##
 ## In 14 recorded matches outposts took a fifth of what the bots took in, and 28% in minutes 5 to 10. In
 ## one of them FUBAR bought two with their crews in those minutes, but not a single squad to fight with,

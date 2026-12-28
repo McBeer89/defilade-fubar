@@ -1,18 +1,27 @@
 extends RefCounted
-## The player's settings on FUBAR's page of the script extender's menu (F9): which bot the enemy's seat starts with, who
-## leads your side while you fight as a soldier, and which bot has your seat when you watch the AI play.
+## The player's settings on FUBAR's page of the script extender's menu (F9): which bot the enemy's seat starts with, or
+## the menu's whole page of seats as you left it, who leads your side while you fight as a soldier, whether he does so from
+## the start of a match, and which bot has your seat when you watch the AI play.
 ##
 ## main.gd hands over the extender's api, and the extender draws the lines and keeps what was chosen. Without it, or
 ## with every setting at its first option, this file changes nothing. No other part of his needs it: fubarfor.gd
 ## tells it of the menu, asks it who sits in your seat in a watched match, and works without it.
 
 const HIM := "experimental_fubarfor"
-const COPY_OF := "experimental_dem"
+const COPY_OF := "experimental_gambit"
 const TITLE := "FUBAR"
-const GAMES := "Defilade Default Bot"
+const GAMES := "Game default"
 const LAST := "Last picked"
+## What these two were called up to 0.1.36. The extender keeps an option by its text.
+const ONCE_CALLED := {"The game's choice": GAMES, "Defilade Default Bot": GAMES, "The one I picked last": LAST}
 ## The seat that is yours. The menu's page never has a bot for it.
 const MINE := "w1"
+## The page of seats as you left it: {lay: [sides, seats on each], bots: {seat: id}}, with him by his own id. The extender
+## keeps it with the settings, but it isn't a line in the menu. Up to 0.1.36 only one enemy was kept.
+const KEPT := "page_last"
+const KEPT_ENEMY := "enemy_last"
+## The teams that the game's page starts with: one against one.
+const GAMES_TEAMS := Vector2i(2, 1)
 
 ## In a match to watch, a message says who plays: from this second of the match on, for this long.
 const SAY_AT_S := 3.0
@@ -56,6 +65,11 @@ var _lay := Vector2i.ZERO
 var _infantry := false
 ## You have made a choice for the enemy that the menu doesn't have yet.
 var _chosen := false
+## The page as this file last set it at a start or by your choice in the list. As long as it is like that, you have clicked
+## nothing. Empty: this file hasn't set it yet.
+var _as_set := []
+## The page you left comes back as soon as the menu isn't in infantry mode.
+var _due := false
 ## What the log has already been told that the game's page of seats lacks.
 var _told := ""
 
@@ -70,14 +84,21 @@ func offer(him: Node, api: Object) -> void:
 	enemy = _line("enemy_at_start", "Enemy bot", [GAMES, TITLE, LAST], _on_enemy)
 	var leader := _line("leads_my_side", "Foot Soldier commander", [TITLE] + words.filter(_can_take_over), _on_leader)
 	_on_leader(leader)
+	var auto: bool = _api.register_setting("leads_from_start", {"type": "bool", "label": "Auto commander", "description": "Foot Soldier, Num 4",
+		"default": false, "callback": _on_auto}) == true
+	_on_auto(auto)
 	watched = _line("watched_side", "My side as spectator", [GAMES, TITLE] + words, _on_watched)
-	if [enemy, leader, watched] != [GAMES, TITLE, GAMES]:
-		print("[fubarfor] your settings: enemy %s, commander %s, spectator %s" % [enemy, leader, watched])
+	if [enemy, leader, auto, watched] != [GAMES, TITLE, false, GAMES]:
+		print("[fubarfor] your settings: enemy %s, commander %s%s, spectator %s" % [enemy, leader, " from the start" if auto else "", watched])
 	_start_anew()
 
 
-## A line in the extender's menu. It keeps an option by its text: one that is gone counts as the first.
+## A line in the extender's menu. It keeps an option by its text: one that has another name now is written down under
+## that, before the line is there, so that it isn't a choice of yours. One that is gone counts as the first.
 func _line(key: String, label: String, options: Array, heard: Callable) -> String:
+	var had: Variant = _api.get_setting(key)
+	if ONCE_CALLED.has(had) and options.has(ONCE_CALLED[had]):
+		_api.set_setting(key, ONCE_CALLED[had])
 	var chosen: Variant = _api.register_setting(key, {"type": "choice", "label": label, "default": options[0], "options": options,
 		"callback": heard})
 	return chosen if options.has(chosen) else options[0]
@@ -104,9 +125,13 @@ func _on_leader(chosen: String) -> void:
 		_him._deputy.leader = _id(chosen)
 
 
+func _on_auto(chosen: bool) -> void:
+	if _him._deputy != null:
+		_him._deputy.at_start = chosen
+
+
 # --- The enemy's seat ---
 
-## The one you picked last is the one that is there now.
 func _on_enemy(chosen: String) -> void:
 	enemy = chosen
 	_chosen = chosen != LAST
@@ -123,12 +148,72 @@ func _start_anew() -> void:
 ## From now on he knows the seats. Those that still say the game's choice get yours, and all of them if you have just made it.
 func _begin(page: Script) -> void:
 	_seats = _read(page)
-	var seats := _enemy_seats(page)
-	# Somebody other than the game's choice can only be there by your click.
-	if not seats.is_empty() and _seats[seats[0]] != load(BOTS).FIRST:
-		_note_last(_seats[seats[0]])
-	_fill(page, seats, _chosen)
+	var clicked := not _untouched(page)
+	_fill(page, _enemy_seats(page), _chosen)
+	if _chosen or not clicked:
+		_as_set = _state(page)
 	_chosen = false
+	if clicked:
+		_keep(page)
+
+
+## Whether you have clicked nothing since the page was last set, by this file or by the game.
+func _untouched(page: Script) -> bool:
+	if _as_set.is_empty():
+		return page.lay == GAMES_TEAMS and page.bots.values().all(func(bot: String) -> bool: return bot == load(BOTS).FIRST)
+	return _state(page) == _as_set
+
+
+func _state(page: Script) -> Array:
+	return [page.lay, page.bots.duplicate(), _him._his.duplicate()]
+
+
+# --- The page as you left it ---
+
+## Keeps the page. A match goes by the picks file of fubarfor.gd, which is always written first: this is read from the
+## game's page and those picks.
+func _keep(page: Script) -> void:
+	if enemy == LAST and not _infantry and _kept() != [page.lay, _seats]:
+		_api.set_setting(KEPT, {"lay": [page.lay.x, page.lay.y], "bots": _seats.duplicate()})
+
+
+## What is kept: the sides and seats, and who sits where. Empty if there is nothing, or nothing that can be read.
+func _kept() -> Array:
+	var page: Variant = _api.get_setting(KEPT)
+	if page is Dictionary and page.get("bots") is Dictionary and page.get("lay") is Array and page.lay.size() == 2 \
+			and page.lay.all(func(n: Variant) -> bool: return n is int or n is float):
+		var bots := {}
+		for seat: Variant in page.bots:
+			if seat is String and page.bots[seat] is String:
+				bots[seat] = page.bots[seat]
+		if not bots.is_empty():
+			return [Vector2i(int(page.lay[0]), int(page.lay[1])), bots]
+	var id: Variant = _api.get_setting(KEPT_ENEMY)
+	return [GAMES_TEAMS, {"e1": id}] if id is String and id != "" else []
+
+
+## Puts the page back as you left it, and the picks file is written from it. The game's page itself takes out what it no
+## longer has: a bot, or that many sides. What is kept stays as it is until you click.
+func _put_back(page: Script) -> bool:
+	var kept := _kept()
+	if kept.is_empty():
+		return false
+	var bots: Dictionary = kept[1]
+	var accepted: bool = _accepted(page) and page.lay == kept[0] and page.bots.size() == bots.size()
+	page.lay = kept[0]
+	page.bots.clear()
+	for seat: String in bots:
+		page.bots[seat] = bots[seat] if bots[seat] != HIM else COPY_OF
+	page.fit()
+	_lay = page.lay
+	_seats = page.bots.duplicate()
+	for seat: String in _seats:
+		if bots.get(seat) == HIM and _seats[seat] == COPY_OF:
+			_seats[seat] = HIM
+	_write(page, accepted)
+	print("[fubarfor] your Seats page is back: %d sides, %d on each: %s" % [page.lay.x, page.lay.y, ", ".join(_row(page).map(
+		func(seat: String) -> String: return TITLE if _seats.get(seat) == HIM else load(BOTS).word(_seats[seat]) if _seats.has(seat) else "nobody"))])
+	return true
 
 
 ## The game's page of seats, or null if it isn't what this was written for. Then the log says so, once.
@@ -151,7 +236,8 @@ func _page() -> Script:
 
 
 ## fubarfor.gd calls this before it reads the open menu. With another number of seats, the game puts its own choice into
-## a new enemy seat, and FUBAR's seat says DEM. In infantry mode he doesn't play, so the game's choice stands in for him.
+## a new enemy side, and FUBAR's seat says DEM. In infantry mode he doesn't play, so the game's choice stands in for him.
+## That mode changes the same page, also the number of sides, so what is kept comes back after it.
 func look() -> void:
 	if (enemy == GAMES and not _chosen) or not _offline():
 		return
@@ -164,24 +250,32 @@ func look() -> void:
 	var first := _lay == Vector2i.ZERO
 	_lay = page.lay
 	_infantry = _in_infantry()
+	if first or _infantry:
+		_due = enemy == LAST and (_infantry or _untouched(page))
+	if _due and not _infantry:
+		_due = false
+		if _put_back(page):
+			return
 	if first:
 		_begin(page)
 		return
 	_seats = _read(page)
 	var fresh := []
-	for seat: String in _enemy_seats(page):
-		if before.get(seat) == HIM and (_seats[seat] == COPY_OF or (moved and _seats[seat] == load(BOTS).FIRST)):
+	for seat: String in _seats:
+		var enemys := _place(seat) > 0
+		if before.get(seat) == HIM and (_seats[seat] == COPY_OF or (moved and enemys and _seats[seat] == load(BOTS).FIRST)):
 			_seats[seat] = HIM
-		elif not before.has(seat):
+		elif enemys and not before.has(seat):
 			fresh.append(seat)
 	_fill(page, fresh)
+	if not moved:
+		_keep(page)
 
 
-## Puts your choice into those of these seats that have the game's own, or into all of them, tells fubarfor.gd which seats
-## are his, and has the menu say so.
+## Puts your choice into those of these seats that have the game's own, or into all of them.
 func _fill(page: Script, seats: Array, all := false) -> void:
 	var accepted := _accepted(page)
-	var wish := _wish()
+	var wish := HIM if enemy == TITLE else ""
 	var games: String = load(BOTS).FIRST
 	for seat: String in seats:
 		if all or (wish != "" and page.bots.get(seat) == games):
@@ -189,6 +283,11 @@ func _fill(page: Script, seats: Array, all := false) -> void:
 	for seat: String in _seats:
 		if page.bots.has(seat) and _place(seat) > 0:
 			page.bots[seat] = _seats[seat] if _seats[seat] != HIM else games if _infantry else COPY_OF
+	_write(page, accepted)
+
+
+## Tells fubarfor.gd which seats are his, which writes that down for the match, and has the menu say so.
+func _write(page: Script, accepted: bool) -> void:
 	var words := []
 	var his := []
 	for seat: String in _row(page):
@@ -212,14 +311,6 @@ func _accepted(page: Script) -> bool:
 		and _him._menu.army_accepted == page.terms(_him._menu)
 
 
-## The bot that you want there at the start, him by his own id, or "" for the game's choice.
-func _wish() -> String:
-	if enemy == GAMES:
-		return ""
-	var id: String = HIM if enemy == TITLE else str(_api.get_setting("enemy_last", ""))
-	return id if id == HIM else load(BOTS).known(id)
-
-
 ## fubarfor.gd calls this when a seat has changed in the menu.
 func picked() -> void:
 	if enemy == GAMES or _api == null or not _offline():
@@ -231,15 +322,9 @@ func picked() -> void:
 	for seat: String in _enemy_seats(page):
 		if _infantry and _seats.get(seat) == HIM and now[seat] == load(BOTS).FIRST:
 			now[seat] = HIM
-		elif _seats.get(seat) != now[seat]:
-			_note_last(now[seat])
-	_seats = now
-
-
-## Kept with the settings, but not a line in the menu.
-func _note_last(id: String) -> void:
-	if enemy == LAST and id != "" and _api.get_setting("enemy_last", "") != id:
-		_api.set_setting("enemy_last", id)
+	if now != _seats:
+		_seats = now
+		_keep(page)
 
 
 ## Who sits where on the page, him by his own id.
