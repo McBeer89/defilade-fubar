@@ -4,7 +4,7 @@ An AI general for [Defilade](https://store.steampowered.com/app/5246700). Pick i
 
 Version 0.2.19, for Defilade v0.1.277 on Windows. Offline skirmish only.
 
-FUBAR plays on the game's own general GAMBIT and adds to it: it buys rifle squads, sends its soldiers in as squads with gunners and marksmen in support, keeps guards inside its bases, digs in on both flanks and behind its headquarters, and strikes bases with helicopters.
+FUBAR plays on the game's own general GAMBIT and adds to it: stronger infantry, attacks that go in as squads with gunners and marksmen in support, guarded bases, dug-in flanks and rear, and helicopter strikes on bases.
 
 ## Install
 
@@ -67,7 +67,7 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition). Te
 
 | Bot | Fog of war | Style |
 |---|---|---|
-| **FUBAR** | **Yes** | GAMBIT, with rifle squads, attacks by squad, dug-in flanks and rear, and helicopter strikes on bases |
+| **FUBAR** | **Yes** | GAMBIT, with stronger infantry, attacks by squad, guarded bases, dug-in flanks and rear, and helicopter strikes on bases |
 | GAMBIT | Yes | Raids weak bases, mines supply roads, gathers out of sight |
 | ECHELON | Yes | Constant small attacks from several directions |
 | DEM | No | Switches plans, sudden all-in pushes |
@@ -81,15 +81,14 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition). Te
 
 Like GAMBIT, it gathers its attacks out of sight, raids weak bases, mines supply roads and guards its flags. It adds:
 
-- **Army:** buys up to six rifle squads of nine, the first within a few minutes. GAMBIT's own list has none: it relies on three-man support squads and weapon teams, which FUBAR still buys for digging, carrying and quiet flags.
-- **Vehicles:** buys its first tank before a second troop carrier, and one ambulance at most.
-- **Attacks:** at a flag or base that the enemy holds, its soldiers gather out of reach first and go in as squads that cover each other, with smoke and grenades if they carry them. Gunners and marksmen stay back and fire from a distance, from a roof or a window where a house is near. Rocket and missile teams aren't sent at flags. Against too many, it waits.
-- **Middle flag:** gathers its first squads for the flag in the middle of the map. A flag lost on its own side comes first.
-- **Bases:** a guard sets out with the digger that founds a forward base, and a squad stays inside its walls. Lost bases are taken back. For a base or flag under attack it calls squads from nearby, and only its headquarters may take them from a place that is under attack itself.
-- **Flanks:** at each end of its line of flags it digs a machine gun post facing outward, posts a rocket team, and lays mines and tank traps. Where a forward base is near, it adds an outpost with two gunners.
-- **Rear:** behind its headquarters, facing the road its trucks come in on, it digs a trench with two machine guns, a bunker and a pit for its missile soldier, against raids on its supply.
-- **Helicopters:** strikes bases with no known missile team, those that earn the enemy the most first. Leaves headquarters alone. Flies around known anti-air, on the way home too. Builds its helipads at rear bases, not at the front.
-- **Ahead:** when it's clearly ahead, its main attack sets out sooner.
+- **Army:** fields stronger infantry than GAMBIT does.
+- **Attacks:** at a flag or base that the enemy holds, its soldiers gather first and go in as squads that cover each other. Gunners and marksmen support them from a distance, from houses where there are any. Against too many, it waits.
+- **Middle flag:** contests the flag in the middle of the map early.
+- **Bases:** guards a forward base from the moment it's founded, keeps soldiers inside its walls, and takes lost bases back.
+- **Flanks:** digs in at both ends of its line of flags, with guns, mines and anti-tank defenses.
+- **Rear:** fortifies the ground behind its headquarters against raids on its supply.
+- **Helicopters:** strikes bases that have no anti-air it knows of, and flies around the anti-air it does know. Keeps its helipads away from the front.
+- **Ahead:** presses sooner when it's clearly ahead.
 
 ## Good to know
 
