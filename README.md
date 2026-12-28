@@ -4,7 +4,7 @@ An AI general for [Defilade](https://store.steampowered.com/app/5246700). Pick i
 
 Version 0.2.19, for Defilade v0.1.277 on Windows. Offline skirmish only.
 
-FUBAR plays on the game's own general GAMBIT and adds to it: rifle squads, attacks that go in as squads, dug-in flanks and rear, bases on the richest supply places and helicopter strikes on bases.
+FUBAR plays on the game's own general GAMBIT and adds to it: it buys rifle squads, sends its soldiers in as squads with gunners and marksmen in support, keeps guards inside its bases, digs in on both flanks and behind its headquarters, and strikes bases with helicopters.
 
 ## Install
 
@@ -81,16 +81,14 @@ FUBAR works with **Foot Soldier**, the first-person mod (mod loader edition). Te
 
 Like GAMBIT, it gathers its attacks out of sight, raids weak bases, mines supply roads and guards its flags. It adds:
 
-- **Army:** buys rifle squads beside GAMBIT's support squads and weapon teams.
-- **Attacks:** at a flag or base that is held, its soldiers gather and go in as squads. Gunners and marksmen fire from a distance. Rocket and missile teams stay out. If it's too weak, it waits.
-- **Houses:** where a house is near, those gunners and marksmen fire from its roof or windows.
-- **Bases:** keeps soldiers inside a base's walls and takes lost bases back.
-- **New bases:** a guard sets out with its digger.
-- **Rich supply places:** in some places a truck brings up to two and a half times as much. FUBAR tries to build on the one in the middle of the map and on the one near its headquarters.
-- **Flanks:** digs a machine gun post at each end of its line of flags, facing outward.
-- **Flank guard:** a rocket team, mines and tank traps there too, and an outpost with two gunners where a forward base is near.
-- **Rear:** digs two machine guns, a trench, a bunker and a pit for its missile soldier behind its headquarters, facing the road its trucks come in on.
-- **Helicopters:** strikes bases with no known missile team, those that earn the enemy the most first. Leaves headquarters alone. Flies around known anti-air, on the way home too. Builds its helipads at rear bases.
+- **Army:** buys up to six rifle squads of nine, the first within a few minutes. GAMBIT's own list has none: it relies on three-man support squads and weapon teams, which FUBAR still buys for digging, carrying and quiet flags.
+- **Vehicles:** buys its first tank before a second troop carrier, and one ambulance at most.
+- **Attacks:** at a flag or base that the enemy holds, its soldiers gather out of reach first and go in as squads that cover each other, with smoke and grenades if they carry them. Gunners and marksmen stay back and fire from a distance, from a roof or a window where a house is near. Rocket and missile teams aren't sent at flags. Against too many, it waits.
+- **Middle flag:** gathers its first squads for the flag in the middle of the map. A flag lost on its own side comes first.
+- **Bases:** a guard sets out with the digger that founds a forward base, and a squad stays inside its walls. Lost bases are taken back. For a base or flag under attack it calls squads from nearby, and only its headquarters may take them from a place that is under attack itself.
+- **Flanks:** at each end of its line of flags it digs a machine gun post facing outward, posts a rocket team, and lays mines and tank traps. Where a forward base is near, it adds an outpost with two gunners.
+- **Rear:** behind its headquarters, facing the road its trucks come in on, it digs a trench with two machine guns, a bunker and a pit for its missile soldier, against raids on its supply.
+- **Helicopters:** strikes bases with no known missile team, those that earn the enemy the most first. Leaves headquarters alone. Flies around known anti-air, on the way home too. Builds its helipads at rear bases, not at the front.
 - **Ahead:** when it's clearly ahead, its main attack sets out sooner.
 
 ## Good to know
